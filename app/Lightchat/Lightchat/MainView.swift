@@ -20,12 +20,17 @@ struct MainView: View {
                                        description: Text("Choose a chat in the sidebar."))
             }
         }
-        .navigationSubtitle(statusText)
+        .navigationSubtitle(subtitle)
         .sheet(isPresented: .constant(model.needsSignIn)) {
             SignInView()
                 .interactiveDismissDisabled()
         }
         .onAppear { model.remember(openWindow) }
+    }
+
+    /// The connection status wins over the participant count: a problem must stay visible.
+    private var subtitle: String {
+        statusText.isEmpty ? model.chat(model.selection)?.participantSubtitle ?? "" : statusText
     }
 
     private var statusText: String {

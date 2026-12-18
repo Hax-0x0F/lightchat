@@ -113,3 +113,11 @@ struct PinnedBar: View {
         .help(Text(message.timestamp, format: .dateTime))
     }
 }
+
+extension Chat {
+    /// The participant count shown under a group's title; empty for 1:1 chats and
+    /// while core sent no participants (HIG, Windows: a subtitle adds context to the title).
+    var participantSubtitle: String {
+        kind == .group && !participants.isEmpty ? String(localized: "\(participants.count) participants") : ""
+    }
+}
