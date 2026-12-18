@@ -155,6 +155,17 @@ final class AppModel {
         NSApp.dockTile.badgeLabel = totalUnread > 0 ? totalUnread.formatted() : nil
     }
 
+    // MARK: Sending
+
+    var canSend: Bool { phase == .online }
+
+    /// Sends text to a chat. The confirmed message is shown from the result;
+    /// the echo Meta delivers later has the same ID and is dropped by `receive`.
+    func send(_ text: String, to chat: Chat) async throws {
+        guard let session else { throw SendError(description: "not connected") }
+        receive(try await session.send(text, to: chat.id))
+    }
+
     // MARK: Window
 
     func remember(_ action: OpenWindowAction) {
