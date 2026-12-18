@@ -40,3 +40,25 @@ compare the directives again.
 - Evidence: `go build ./cmd/spike` in `core/` at mautrix-meta `3fd0a309bb89`, before and after copying the
   directive, 2026-12-18.
 - Confidence: confirmed (2026-12-18)
+
+## The owner's account works through messagix, encrypted chats included
+
+With cookies from `spike-login`, `cmd/spike` at mautrix-meta `v0.2612.0` loaded the messages page without
+a checkpoint, connected to the realtime socket and printed new messages in a group chat. With `-e2ee` it
+registered an encryption device (device 28 on the account), authenticated on the encrypted socket and
+decrypted a message the owner sent from another device in a one-to-one chat; Meta delivers a user's own
+sent messages to all of the user's devices. The first page of the plain sync listed only the 2 group
+chats: the one-to-one chats are end-to-end encrypted and appear there only as thread IDs.
+
+- Evidence: `scripts/spike.sh run` and `run -e2ee`, output read by the owner, 2026-12-18.
+- Confidence: confirmed (2026-12-18) for login, group messages and a decrypted own message; a message
+  from another person in an encrypted chat is not yet observed.
+
+## messagix logs unknown table types as JSON on stderr
+
+Each sync logs warnings such as `Skipping dependency with unrecognized type` for
+`LSTruncateMiActMappingTableForSyncGroup` through zerolog's global logger, not the logger passed to
+`NewClient`. They are noise for a client; the app must route or silence the global logger.
+
+- Evidence: stderr of `cmd/spike`, 2026-12-18.
+- Confidence: likely (2026-12-18). Which package uses the global logger is not yet traced.
