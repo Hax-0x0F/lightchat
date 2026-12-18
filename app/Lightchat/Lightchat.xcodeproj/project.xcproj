@@ -142,7 +142,7 @@
     },
   ],
   "build-settings": {
-    "LIGHTCHAT_APP_ID": "pl.reprostar.haxtistic.lightchat",
+    "LIGHTCHAT_APP_ID": "eu.tehom.lightchat",
     "ALWAYS_SEARCH_USER_PATHS": "NO",
     "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS": "YES",
     "CLANG_ANALYZER_NONNULL": "YES",
