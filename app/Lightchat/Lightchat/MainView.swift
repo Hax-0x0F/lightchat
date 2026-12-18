@@ -81,6 +81,11 @@ struct ChatRow: View {
             }
         }
         .padding(.vertical, 2)
+        // HIG, Accessibility: one element per row, so VoiceOver reads name,
+        // time and unread count together. The identifier is the chat ID, the
+        // same in every language, for tools that pick a row (.baseline/mac.py).
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(chat.id)
     }
 }
 
