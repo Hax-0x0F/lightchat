@@ -21,15 +21,15 @@ jobs:
     container:
       image: node:24-trixie
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Pull requests: check the branch itself, not the merge preview.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Go
-        # The version comes from core/go.mod; the action is pinned to a release tag.
-        uses: actions/setup-go@v5
+        # The version comes from core/go.mod; the actions are pinned to commit SHAs.
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
