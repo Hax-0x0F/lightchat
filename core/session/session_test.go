@@ -53,8 +53,10 @@ func TestEventJSONContract(t *testing.T) {
 			{MessageId: "mid.1", ThreadKey: 1000000000000003, SenderId: 100, Text: "hi", TimestampMs: 1766052466000},
 		},
 	}
+	in := newInbox()
+	in.apply(tbl)
 	got, err := json.Marshal([]Event{
-		{Type: EventThreads, Threads: threadsFrom(tbl)},
+		{Type: EventThreads, Threads: in.snapshot()},
 		{Type: EventMessage, Message: messagesFrom(tbl)[0]},
 		{Type: EventStopped},
 	})

@@ -23,7 +23,8 @@ func footprintMB() -> Double {
 
 let session = try Session(configuration: SessionConfiguration(
     cookies: cookies, dataDirectory: dir, encryptedChats: true,
-    logFile: dir.appendingPathComponent("lightcore-probe.log")))
+    logFile: dir.appendingPathComponent("lightcore-probe.log"),
+    debugLogging: ProcessInfo.processInfo.environment["LIGHTCORE_DEBUG"] == "1"))
 let started = Date()
 print(String(format: "started, footprint %.0f MB", footprintMB()))
 
@@ -39,7 +40,9 @@ for await event in session.events {
     let t = String(format: "%5.1fs", Date().timeIntervalSince(started))
     switch event.kind {
     case .account: print(t, "account ok")
-    case .threads: print(t, "threads: \(event.threads.count) (\(event.threads.filter(\.encrypted).count) encrypted)")
+    case .threads:
+        let th = event.threads
+        print(t, "threads: \(th.count), encrypted \(th.filter(\.encrypted).count), direct \(th.filter { $0.kind == .direct }.count), group \(th.filter { $0.kind == .group }.count), unnamed \(th.filter { $0.name.isEmpty }.count)")
     case .message:
         let m = event.message!
         print(t, "message in \(m.encrypted ? "encrypted" : "plain") chat\(m.undecryptable ? ", undecryptable" : "")")

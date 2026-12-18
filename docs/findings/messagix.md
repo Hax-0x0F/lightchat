@@ -62,3 +62,17 @@ Each sync logs warnings such as `Skipping dependency with unrecognized type` for
 
 - Evidence: stderr of `cmd/spike`, 2026-12-18.
 - Confidence: likely (2026-12-18). Which package uses the global logger is not yet traced.
+
+## Encrypted chats are listed as hybrid threads on the messages page
+
+The first sync of the owner's account carried 2 plain group threads in `LSDeleteThenInsertThread`; the 5
+one-to-one chats came as `LSUpdateOrInsertThread` plus `LSVerifyHybridThreadExists`, which maps each
+plain thread key to the encrypted chat's JID user (the peer's ID, the chat ID encrypted messages carry).
+Names of direct chats come from `LSVerifyContactRowExists`. Paging sync group 1 returned nothing more, and
+no range update for sync group 95 arrived within 30 seconds, so for this account the messages page is
+the whole list. `core/session/inbox.go` merges all four tables; the result matched the 7 chats the web
+client lists.
+
+- Evidence: `lightcore-probe` with `LIGHTCORE_DEBUG=1`, table field names from the debug log and thread
+  counts, 2026-12-18.
+- Confidence: confirmed (2026-12-18) for this account; an account with many chats may need paging.

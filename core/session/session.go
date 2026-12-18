@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog"
 	zlog "github.com/rs/zerolog/log"
@@ -40,7 +41,25 @@ type Config struct {
 	LogPath string `json:"log_path,omitempty"`
 	// Debug logs at debug level instead of info. Never trace: it logs request bodies.
 	Debug bool `json:"debug,omitempty"`
+	// ThreadPages is how many older pages of threads to fetch per sync group
+	// after connecting; 0 means DefaultThreadPages, -1 none.
+	ThreadPages int `json:"thread_pages,omitempty"`
 }
+
+// DefaultThreadPages fetches older threads in a few pages, like mautrix-meta's
+// thread backfill, with ThreadPageDelay between pages to stay clear of rate limits.
+const DefaultThreadPages = 10
+
+const ThreadPageDelay = 2 * time.Second
+
+// threadRangeTimeout bounds each wait for Meta's range update of encrypted threads.
+const threadRangeTimeout = 30 * time.Second
+
+// Sync groups Meta keeps threads in: 1 for plain chats, 95 for encrypted ones.
+const (
+	syncGroupPlain     = 1
+	syncGroupEncrypted = 95
+)
 
 // Session is one running account. Start returns at once; progress arrives as Events.
 type Session struct {
@@ -66,7 +85,7 @@ func Start(cfg Config, emit func(Event)) (*Session, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Session{cancel: cancel, done: make(chan struct{}), logOut: closer}
-	r := &runner{cfg: cfg, log: log, cookies: c}
+	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox()}
 	var mu sync.Mutex
 	r.emit = func(e Event) {
 		mu.Lock()
@@ -135,6 +154,11 @@ type runner struct {
 	log     zerolog.Logger
 	cookies *cookies.Cookies
 	emit    func(Event)
+	inbox   *inbox
+}
+
+func (r *runner) emitThreads() {
+	r.emit(Event{Type: EventThreads, Threads: r.inbox.snapshot()})
 }
 
 func (r *runner) run(ctx context.Context) error {
@@ -144,16 +168,18 @@ func (r *runner) run(ctx context.Context) error {
 		return fmt.Errorf("load messages page: %w", err)
 	}
 	r.emit(Event{Type: EventAccount, Account: &Account{ID: strconv.FormatInt(user.GetFBID(), 10), Name: user.GetName()}})
-	if threads := threadsFrom(tbl); len(threads) > 0 {
-		r.emit(Event{Type: EventThreads, Threads: threads})
+	r.log.Debug().Strs("table_fields", tbl.NonNilFields()).Msg("Messages page table")
+	if r.inbox.apply(tbl) {
+		r.emitThreads()
 	}
 
 	connected := make(chan struct{}, 1)
 	cli.SetEventHandler(func(_ context.Context, raw any) {
 		switch evt := raw.(type) {
 		case *table.LSTable:
-			if threads := threadsFrom(evt); len(threads) > 0 {
-				r.emit(Event{Type: EventThreads, Threads: threads})
+			r.log.Debug().Strs("table_fields", evt.NonNilFields()).Msg("Socket table")
+			if r.inbox.apply(evt) {
+				r.emitThreads()
 			}
 			for _, m := range messagesFrom(evt) {
 				r.emit(Event{Type: EventMessage, Message: m})
@@ -175,12 +201,13 @@ func (r *runner) run(ctx context.Context) error {
 	}
 	defer cli.Disconnect()
 
+	select {
+	case <-connected:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	go r.fetchOlderThreads(ctx, cli)
 	if r.cfg.E2EE {
-		select {
-		case <-connected:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 		e2ee, err := r.connectE2EE(ctx, cli, user.GetFBID())
 		if err != nil {
 			r.emit(Event{Type: EventError, Error: "encrypted chats: " + err.Error()})
@@ -190,6 +217,69 @@ func (r *runner) run(ctx context.Context) error {
 	}
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+// fetchOlderThreads pages back through both sync groups the way
+// mautrix-meta's thread backfill does. Pages arrive as LSTable events too, so
+// the inbox sees them through the normal event handler.
+func (r *runner) fetchOlderThreads(ctx context.Context, cli *messagix.Client) {
+	pages := r.cfg.ThreadPages
+	if pages == 0 {
+		pages = DefaultThreadPages
+	}
+	if pages < 0 {
+		return
+	}
+	for _, group := range []int64{syncGroupPlain, syncGroupEncrypted} {
+		log := r.log.With().Int64("sync_group", group).Logger()
+		// Encrypted threads come as a range update after the initial fetch;
+		// plain threads are paged from the key store the messages page set.
+		if group == syncGroupEncrypted {
+			waitCtx, cancel := context.WithTimeout(ctx, threadRangeTimeout)
+			err := cli.WaitForInitialThreadRange(waitCtx, group)
+			cancel()
+			if ctx.Err() != nil {
+				return
+			} else if err != nil {
+				log.Info().Err(err).Msg("No range of encrypted threads arrived")
+				continue
+			}
+		}
+		var prevMin int64
+		for page := 0; page < pages; page++ {
+			gen := cli.ThreadRangeGeneration(group)
+			keys, tbl, err := cli.FetchMoreThreads(ctx, group)
+			if err != nil {
+				log.Warn().Err(err).Msg("Fetching older threads failed")
+				break
+			}
+			if r.inbox.apply(tbl) {
+				r.emitThreads()
+			}
+			if group == syncGroupEncrypted {
+				waitCtx, cancel := context.WithTimeout(ctx, threadRangeTimeout)
+				err := cli.WaitForThreadRange(waitCtx, group, gen)
+				cancel()
+				if ctx.Err() != nil {
+					return
+				} else if err != nil {
+					log.Info().Err(err).Msg("Page of encrypted threads did not arrive")
+					break
+				}
+				keys = cli.GetSyncGroupKeyStore(group)
+			}
+			if (group == syncGroupPlain && tbl == nil) || keys == nil || !keys.HasMoreBefore || keys.MinThreadKey == prevMin {
+				break
+			}
+			prevMin = keys.MinThreadKey
+			select {
+			case <-time.After(ThreadPageDelay):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+	r.log.Info().Int("threads", len(r.inbox.snapshot())).Msg("Fetched older threads")
 }
 
 // connectE2EE loads the device registered earlier or registers one, the way
@@ -235,6 +325,9 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 	e2ee.AddEventHandler(func(raw any) {
 		switch evt := raw.(type) {
 		case *events.FBMessage:
+			if r.inbox.seen(evt.Info.Chat.User, evt.Info.IsGroup, evt.Info.Timestamp.UnixMilli()) {
+				r.emitThreads()
+			}
 			r.emit(Event{Type: EventMessage, Message: &Message{
 				ID:        evt.Info.ID,
 				ThreadID:  evt.Info.Chat.User,

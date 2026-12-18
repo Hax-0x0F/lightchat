@@ -45,8 +45,11 @@ const (
 	ThreadOther  ThreadKind = "other"
 )
 
-// Thread is a chat as the thread list shows it. IDs are strings: plain chats
-// use Meta's numeric thread key, encrypted chats the peer's or group's JID user.
+// Thread is a chat as the thread list shows it. IDs are strings and match
+// Message.ThreadID: plain chats use Meta's numeric thread key; encrypted chats,
+// and plain threads Meta maps to an encrypted one, use the JID user of the peer
+// or group, which is what encrypted messages carry. Name is the thread's own
+// name or, for a direct chat, the contact's name; empty when neither is known.
 type Thread struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
@@ -79,24 +82,6 @@ func threadKind(t table.ThreadType) (ThreadKind, bool) {
 	default:
 		return ThreadOther, false
 	}
-}
-
-func threadsFrom(tbl *table.LSTable) []Thread {
-	if tbl == nil {
-		return nil
-	}
-	out := make([]Thread, 0, len(tbl.LSDeleteThenInsertThread))
-	for _, t := range tbl.LSDeleteThenInsertThread {
-		kind, encrypted := threadKind(t.ThreadType)
-		out = append(out, Thread{
-			ID:           strconv.FormatInt(t.ThreadKey, 10),
-			Name:         t.ThreadName,
-			Kind:         kind,
-			Encrypted:    encrypted,
-			LastActivity: t.LastActivityTimestampMs,
-		})
-	}
-	return out
 }
 
 func messagesFrom(tbl *table.LSTable) []*Message {
