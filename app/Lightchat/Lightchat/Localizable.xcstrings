@@ -84,13 +84,13 @@
         }
       }
     },
-    "Earlier Messages Are Not Shown" : {
+    "No New Messages" : {
       "comment" : "Title of an empty chat: Lightchat shows only messages that arrived while it runs, so a chat with unread or recent activity can still be empty here.",
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starsze wiadomości nie są wyświetlane"
+            "value" : "Brak nowych wiadomości"
           }
         }
       }

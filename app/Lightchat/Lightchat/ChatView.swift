@@ -17,7 +17,7 @@ struct ChatView: View {
                 PinnedBar(message: pinned)
             }
             if messages.isEmpty {
-                ContentUnavailableView("Earlier Messages Are Not Shown", systemImage: "text.bubble",
+                ContentUnavailableView("No New Messages", systemImage: "text.bubble",
                                        description: Text("Messages that arrive while Lightchat runs appear here."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
