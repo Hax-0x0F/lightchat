@@ -1,8 +1,8 @@
 {
   "default-configuration": "Release",
   "configurations": [
-    "Debug",
-    "Release",
+    { "name": "Debug", "file": "Config/Signing.xcconfig" },
+    { "name": "Release", "file": "Config/Signing.xcconfig" },
   ],
   "localizations": {
     "development": "en",
@@ -27,6 +27,12 @@
         { "path": "<PRODUCTS>/Lightchat.app", "id": "F068ECFF30D542B30039B328", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/LightchatTests.xctest", "id": "F068ED0C30D542B50039B328", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/LightchatUITests.xctest", "id": "F068ED1630D542B50039B328", "type": "wrapper.cfbundle", "index": false },
+      ],
+    }, {
+      "kind": "group",
+      "path": "Config",
+      "children": [
+        { "path": "Signing.xcconfig" },
       ],
     },
   ],
@@ -55,10 +61,10 @@
         "CURRENT_PROJECT_VERSION": "1",
         "ENABLE_APP_SANDBOX": "YES",
         "ENABLE_OUTGOING_NETWORK_CONNECTIONS": "YES",
-        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.social-networking",
         "ENABLE_PREVIEWS": "YES",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.social-networking",
         "INFOPLIST_KEY_NSViewGestureRecognizerIsExclusive[sdk=macosx*]": "NO",
         "LD_RUNPATH_SEARCH_PATHS": "@executable_path/Frameworks",
         "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": "@executable_path/../Frameworks",
@@ -142,7 +148,6 @@
     },
   ],
   "build-settings": {
-    "LIGHTCHAT_APP_ID": "eu.tehom.lightchat",
     "ALWAYS_SEARCH_USER_PATHS": "NO",
     "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS": "YES",
     "CLANG_ANALYZER_NONNULL": "YES",
@@ -194,6 +199,7 @@
     "GCC_WARN_UNINITIALIZED_AUTOS": "YES_AGGRESSIVE",
     "GCC_WARN_UNUSED_FUNCTION": "YES",
     "GCC_WARN_UNUSED_VARIABLE": "YES",
+    "LIGHTCHAT_APP_ID": "eu.tehom.lightchat",
     "LOCALIZATION_PREFERS_STRING_CATALOGS": "YES",
     "MTL_ENABLE_DEBUG_INFO[config=Debug]": "INCLUDE_SOURCE",
     "MTL_ENABLE_DEBUG_INFO[config=Release]": "NO",

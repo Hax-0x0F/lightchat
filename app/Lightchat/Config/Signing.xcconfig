@@ -1,0 +1,7 @@
+// Signing for local builds. The team ID stays out of the repo (AGENTS.md): put
+//   DEVELOPMENT_TEAM = <your team ID>
+// in Signing.local.xcconfig next to this file; Git ignores it. Without it,
+// builds are signed ad-hoc and macOS asks for Keychain access after each rebuild.
+// With it, every build carries the same Apple Development identity, so the
+// Keychain item that holds the session keeps trusting the app (issue #8).
+#include? "Signing.local.xcconfig"
