@@ -14,12 +14,13 @@ struct ChatView: View {
             if messages.isEmpty {
                 ContentUnavailableView("No New Messages", systemImage: "text.bubble",
                                        description: Text("Messages that arrive while Lightchat runs appear here."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Transcript(messages: messages)
                     .id(chat.id)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             Composer(chat: chat)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -60,7 +61,7 @@ struct Composer: View {
                 .background(.quinary, in: .rect(cornerRadius: 18))
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.vertical, 12)
         .background(.bar)
         .onAppear { focused = true }
         .onChange(of: chat.id) { draft = ""; failed = false; focused = true }
@@ -110,31 +111,5 @@ struct PinnedBar: View {
         .accessibilityLabel(Text("Pinned message"))
         .accessibilityValue(Text(message.text))
         .help(Text(message.timestamp, format: .dateTime))
-    }
-}
-
-struct Bubble: View {
-    let message: Message
-    let own: Bool
-
-    var body: some View {
-        HStack {
-            if own { Spacer(minLength: 60) }
-            Text(text)
-                .textSelection(.enabled)
-                .italic(message.undecryptable || message.text.isEmpty)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(own ? AnyShapeStyle(.tint) : AnyShapeStyle(.quinary), in: .rect(cornerRadius: 16))
-                .foregroundStyle(own ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .help(Text(message.timestamp, format: .dateTime))
-            if !own { Spacer(minLength: 60) }
-        }
-    }
-
-    private var text: String {
-        if message.undecryptable { return String(localized: "This message could not be decrypted.") }
-        if message.text.isEmpty { return String(localized: "Attachment or other content") }
-        return message.text
     }
 }
