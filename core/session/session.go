@@ -66,6 +66,7 @@ type Session struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	logOut io.Closer
+	r      *runner
 }
 
 // Start validates cfg and begins logging in in the background. emit is called
@@ -84,8 +85,8 @@ func Start(cfg Config, emit func(Event)) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Session{cancel: cancel, done: make(chan struct{}), logOut: closer}
 	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox()}
+	s := &Session{cancel: cancel, done: make(chan struct{}), logOut: closer, r: r}
 	var mu sync.Mutex
 	r.emit = func(e Event) {
 		mu.Lock()
@@ -155,6 +156,11 @@ type runner struct {
 	cookies *cookies.Cookies
 	emit    func(Event)
 	inbox   *inbox
+
+	mu        sync.Mutex // guards the fields below
+	cli       *messagix.Client
+	e2ee      *whatsmeow.Client
+	accountID string
 }
 
 func (r *runner) emitThreads() {
@@ -167,6 +173,9 @@ func (r *runner) run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load messages page: %w", err)
 	}
+	r.mu.Lock()
+	r.cli, r.accountID = cli, strconv.FormatInt(user.GetFBID(), 10)
+	r.mu.Unlock()
 	r.emit(Event{Type: EventAccount, Account: &Account{ID: strconv.FormatInt(user.GetFBID(), 10), Name: user.GetName()}})
 	r.log.Debug().Strs("table_fields", tbl.NonNilFields()).Msg("Messages page table")
 	if r.inbox.apply(tbl) {
@@ -216,6 +225,9 @@ func (r *runner) run(ctx context.Context) error {
 		if err != nil {
 			r.emit(Event{Type: EventError, Error: "encrypted chats: " + err.Error()})
 		} else {
+			r.mu.Lock()
+			r.e2ee = e2ee
+			r.mu.Unlock()
 			defer e2ee.Disconnect()
 		}
 	}

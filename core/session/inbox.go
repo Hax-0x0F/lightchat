@@ -169,3 +169,13 @@ func (in *inbox) snapshot() []Thread {
 	})
 	return out
 }
+
+// lookup finds a thread in the snapshot by its Thread ID.
+func (in *inbox) lookup(id string) (Thread, bool) {
+	for _, t := range in.snapshot() {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return Thread{}, false
+}
