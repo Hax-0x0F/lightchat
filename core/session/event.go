@@ -88,7 +88,10 @@ func messagesFrom(tbl *table.LSTable) []*Message {
 	if tbl == nil {
 		return nil
 	}
-	out := make([]*Message, 0, len(tbl.LSInsertMessage)+len(tbl.LSUpsertMessage))
+	out := make([]*Message, 0, len(tbl.LSInsertMessage)+len(tbl.LSUpsertMessage)+len(tbl.LSDeleteThenInsertMessage))
+	for _, m := range tbl.LSDeleteThenInsertMessage {
+		out = append(out, plainMessage(m.MessageId, m.ThreadKey, m.SenderId, m.Text, m.TimestampMs))
+	}
 	for _, m := range tbl.LSInsertMessage {
 		out = append(out, plainMessage(m.MessageId, m.ThreadKey, m.SenderId, m.Text, m.TimestampMs))
 	}

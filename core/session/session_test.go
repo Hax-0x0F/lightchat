@@ -43,6 +43,17 @@ func TestThreadKinds(t *testing.T) {
 	}
 }
 
+func TestMessagesFromReadsEveryMessageTable(t *testing.T) {
+	got := messagesFrom(&table.LSTable{
+		LSDeleteThenInsertMessage: []*table.LSDeleteThenInsertMessage{{MessageId: "a", ThreadKey: 1, Text: "x"}},
+		LSInsertMessage:           []*table.LSInsertMessage{{MessageId: "b", ThreadKey: 1}},
+		LSUpsertMessage:           []*table.LSUpsertMessage{{MessageId: "c", ThreadKey: 1}},
+	})
+	if len(got) != 3 || got[0].ID != "a" || got[0].Text != "x" {
+		t.Fatalf("messagesFrom = %+v", got)
+	}
+}
+
 // The JSON shape is the contract with swift/LightCore; its tests decode the same text.
 func TestEventJSONContract(t *testing.T) {
 	tbl := &table.LSTable{
