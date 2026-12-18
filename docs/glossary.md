@@ -46,3 +46,17 @@ For example (examples in code blocks are not rules):
 - **Is:** logging in to Facebook through the sign-in sheet, which gives Lightchat a session.
 - **Is not:** Meta's login flow in `messagix`, which the docs call login.
 - **PL:** zaloguj się
+
+### Participant
+
+- **Status:** undecided
+- **Is:** a person in a chat, the own account included.
+- **Is not:** a contact, which is anyone Meta has a name for.
+- **PL:** uczestnik
+
+### Preview
+
+- **Status:** not shown
+- **Is:** the one-line summary of a chat's last message in the chat list: its text, or a kind such as
+  attachment, and its sender.
+- **Is not:** Meta's snippet, which is one source of a preview.

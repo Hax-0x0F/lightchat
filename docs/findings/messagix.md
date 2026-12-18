@@ -89,3 +89,19 @@ reports `LSClearPinnedMessages` as an `unpinned` event.
   only), 2026-12-18.
 - Confidence: likely. Whether the older records are still pinned, and what Meta sends after an unpin,
   are unchecked.
+
+## Only plain chats carry a preview in the first sync; participants come for every chat
+
+On the first sync of the owner's account, the 2 plain group threads carried a snippet, Meta's own wording
+of the last message, with the sender's contact ID. The 5 encrypted direct chats had none, so they get a
+preview only when a message reaches this device or the app sends one. Until history comes back with the
+PIN, most encrypted chats in the list have no preview. Every one of the 7 chats came with participants
+and a name for each of them: 7 and 4 in the groups, 2 in each direct chat, the own account included.
+`LSAddParticipantIdToGroupThread` was on the messages page; for a direct chat without such records,
+`core/session/inbox.go` lists the peer and the own account. Which of the two sources served the direct
+chats is unchecked. The account has no encrypted group, so the lookup of their participants through
+whatsmeow's `GetGroupInfo`, which mautrix-meta also uses, has not run against Meta.
+
+- Evidence: `lightcore-probe` with `LIGHTCORE_DEBUG=1`, counts of previews by kind and of participants per
+  chat, and the table field names in the debug log, 2026-12-18.
+- Confidence: confirmed (2026-12-18) for the counts on this account; the encrypted group path is untested.

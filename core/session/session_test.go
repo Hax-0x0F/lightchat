@@ -58,8 +58,10 @@ func TestMessagesFromReadsEveryMessageTable(t *testing.T) {
 func TestEventJSONContract(t *testing.T) {
 	tbl := &table.LSTable{
 		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
-			{ThreadKey: 1000000000000003, ThreadName: "Group", ThreadType: table.GROUP_THREAD, LastActivityTimestampMs: 1766052465000},
+			{ThreadKey: 1000000000000003, ThreadName: "Group", ThreadType: table.GROUP_THREAD, LastActivityTimestampMs: 1766052465000, Snippet: "hi", SnippetSenderContactId: 100},
 		},
+		LSAddParticipantIdToGroupThread: []*table.LSAddParticipantIdToGroupThread{{ThreadKey: 1000000000000003, ContactId: 100}},
+		LSVerifyContactRowExists:        []*table.LSVerifyContactRowExists{{ContactId: 100, Name: "Ala"}},
 		LSInsertMessage: []*table.LSInsertMessage{
 			{MessageId: "mid.1", ThreadKey: 1000000000000003, SenderId: 100, Text: "hi", TimestampMs: 1766052466000},
 		},
@@ -74,7 +76,8 @@ func TestEventJSONContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `[{"type":"threads","threads":[{"id":"1000000000000003","name":"Group","kind":"group","encrypted":false,"last_activity_ms":1766052465000}]},` +
+	want := `[{"type":"threads","threads":[{"id":"1000000000000003","name":"Group","kind":"group","encrypted":false,"last_activity_ms":1766052465000,` +
+		`"preview":{"text":"hi","sender_id":"100","kind":"text"},"participants":[{"id":"100","name":"Ala"}]}]},` +
 		`{"type":"message","message":{"id":"mid.1","thread_id":"1000000000000003","sender_id":"100","text":"hi","timestamp_ms":1766052466000,"encrypted":false}},` +
 		`{"type":"stopped"}]`
 	if string(got) != want {

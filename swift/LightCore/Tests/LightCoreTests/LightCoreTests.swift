@@ -4,7 +4,7 @@ import Testing
 
 // The same text as TestEventJSONContract in core/session/session_test.go.
 let contractJSON = #"""
-[{"type":"threads","threads":[{"id":"1000000000000003","name":"Group","kind":"group","encrypted":false,"last_activity_ms":1766052465000}]},{"type":"message","message":{"id":"mid.1","thread_id":"1000000000000003","sender_id":"100","text":"hi","timestamp_ms":1766052466000,"encrypted":false}},{"type":"stopped"}]
+[{"type":"threads","threads":[{"id":"1000000000000003","name":"Group","kind":"group","encrypted":false,"last_activity_ms":1766052465000,"preview":{"text":"hi","sender_id":"100","kind":"text"},"participants":[{"id":"100","name":"Ala"}]}]},{"type":"message","message":{"id":"mid.1","thread_id":"1000000000000003","sender_id":"100","text":"hi","timestamp_ms":1766052466000,"encrypted":false}},{"type":"stopped"}]
 """#
 
 @Test func decodesTheCoreEventContract() throws {
@@ -14,6 +14,11 @@ let contractJSON = #"""
     #expect(thread.id == "1000000000000003")
     #expect(thread.kind == .group)
     #expect(thread.lastActivity == Date(timeIntervalSince1970: 1_766_052_465))
+    #expect(thread.preview?.kind == .text)
+    #expect(thread.preview?.text == "hi")
+    #expect(thread.preview?.senderID == "100")
+    #expect(thread.participants.map(\.id) == ["100"])
+    #expect(thread.participants.first?.name == "Ala")
     let message = try #require(events[1].message)
     #expect(message.threadID == thread.id)
     #expect(message.text == "hi")
@@ -26,6 +31,23 @@ let contractJSON = #"""
     #expect(pinned.message?.pinned == true)
     let unpinned = try JSONDecoder().decode(Event.self, from: Data(#"{"type":"unpinned","thread_id":"7"}"#.utf8))
     #expect(unpinned.kind == .unpinned && unpinned.threadID == "7")
+}
+
+@Test func decodesChatsWithoutPreviewOrParticipants() throws {
+    let event = try JSONDecoder().decode(Event.self, from: Data(
+        #"{"type":"threads","threads":[{"id":"7","name":"","kind":"direct","encrypted":true,"last_activity_ms":1}]}"#.utf8))
+    let chat = try #require(event.chats.first)
+    #expect(chat.preview == nil)
+    #expect(chat.participants.isEmpty)
+}
+
+@Test func decodesPreviewKindsWithoutText() throws {
+    let event = try JSONDecoder().decode(Event.self, from: Data(
+        #"{"type":"threads","threads":[{"id":"7","name":"","kind":"group","encrypted":true,"last_activity_ms":1,"preview":{"sender_id":"9","kind":"undecryptable"}},{"id":"8","name":"","kind":"group","encrypted":false,"last_activity_ms":1,"preview":{"kind":"from_the_future"}}]}"#.utf8))
+    #expect(event.chats[0].preview?.kind == .undecryptable)
+    #expect(event.chats[0].preview?.text == nil)
+    #expect(event.chats[0].preview?.senderID == "9")
+    #expect(event.chats[1].preview?.kind == .other)
 }
 
 @Test func unknownEventTypesDoNotFail() throws {
