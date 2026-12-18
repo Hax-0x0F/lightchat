@@ -29,3 +29,14 @@ app depends on the module and updates it often.
 - Evidence: `gh api repos/mautrix/meta/commits?path=pkg/messagix&since=2026-06-18`, subjects counted by
   keyword, 2026-12-18.
 - Confidence: confirmed (2026-12-18) for the counts; the topic split is a keyword estimate.
+
+## A module that imports mautrix-meta must copy its replace directives
+
+mautrix-meta's `go.mod` replaces `github.com/imroc/req/v3` with `github.com/beeper/req/v3`. Go applies
+`replace` only in the main module, so without a copy the build picks the original `req` and fails to
+compile against the newer `quic-go` (`undefined: quic.ConnectionTracingID`). Every upstream update has to
+compare the directives again.
+
+- Evidence: `go build ./cmd/spike` in `core/` at mautrix-meta `3fd0a309bb89`, before and after copying the
+  directive, 2026-12-18.
+- Confidence: confirmed (2026-12-18)

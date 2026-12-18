@@ -10,15 +10,17 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 - Start at [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Findings: [docs/findings/](docs/findings/).
 - Tracker: Gitea issues of `haxtistic/lightchat` (`tea issues ls`).
 - herdr prefix: `ligh-`
-- Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: none yet; the first spike adds them.
+- Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: `go vet ./... && go test ./...` in `core/`.
 - User-facing strings: EN and PL.
 - Platform: macOS 27 and later only.
 
 ## Layout
 
 ```text
+core/       Go module over messagix; cmd/spike is the login and receive spike
+spike-login/ Swift helper that logs in through a web view and saves the session cookies
 docs/       roadmap, ADRs, findings
-scripts/    entry points, run locally and by CI
+scripts/    entry points, run locally and by CI; spike.sh builds and runs the spike
 .baseline/  managed checks (do not edit)
 ```
 
