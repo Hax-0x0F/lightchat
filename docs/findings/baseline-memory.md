@@ -1,0 +1,21 @@
+# Baseline memory
+
+What the current way of running Messenger costs, as the number this app has to beat.
+
+## The Messenger web page takes about 1.1 GB in WebKit
+
+Chatpane 3.4.1, running about 8 hours with its window hidden, used 1290 MB in total: the WebKit web
+content process 1148 MB (787 MB of it WebKit Malloc, mostly the page's JavaScript heap), the app 78 MB,
+WebKit GPU 46 MB, WebKit Networking 18 MB.
+
+- Evidence: `footprint -p` on each process, 2026-12-18; helper processes matched to Chatpane by the files
+  they hold open.
+- Confidence: confirmed (2026-12-18). The size right after a fresh start is unknown, so how much of this is
+  growth over time and how much is the page's settled size is not yet known.
+
+## Signal Desktop takes about 200 MB
+
+Signal Desktop used 194 MB across 6 processes on the same day, for comparison.
+
+- Evidence: `footprint -p` on each Signal process, 2026-12-18.
+- Confidence: confirmed (2026-12-18)
