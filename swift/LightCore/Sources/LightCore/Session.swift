@@ -46,6 +46,10 @@ public struct SessionStartError: Error, Equatable, CustomStringConvertible {
 /// words its own message.
 public struct SendError: Error, Equatable, CustomStringConvertible {
     public let description: String
+
+    public init(description: String) {
+        self.description = description
+    }
 }
 
 /// One running Messenger account. Events arrive on `events` until `.stopped`,
