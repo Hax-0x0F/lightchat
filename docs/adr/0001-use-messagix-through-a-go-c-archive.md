@@ -1,6 +1,6 @@
 # 0001: Use messagix through a Go C archive
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-18
 
 ## Context
@@ -21,4 +21,6 @@ updated on purpose.
 - Protocol fixes from upstream arrive with a `go get -u` and a rebuild.
 - The app carries the Go runtime, a few MB, and crosses a C boundary for every event.
 - When upstream reshapes `messagix`, the wrapper breaks at compile time rather than at runtime.
+- Accepted by the user on 2026-12-18 after the bridge held 20 MB with encrypted chats connected
+  ([findings](../findings/baseline-memory.md)).
 - Revisit if `messagix` starts to depend on the Matrix side, or if upstream stops maintaining it.

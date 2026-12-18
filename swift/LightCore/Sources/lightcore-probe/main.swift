@@ -41,7 +41,7 @@ for await event in session.events {
     switch event.kind {
     case .account: print(t, "account ok")
     case .threads:
-        let th = event.threads
+        let th = event.chats
         print(t, "threads: \(th.count), encrypted \(th.filter(\.encrypted).count), direct \(th.filter { $0.kind == .direct }.count), group \(th.filter { $0.kind == .group }.count), unnamed \(th.filter { $0.name.isEmpty }.count)")
     case .message:
         let m = event.message!

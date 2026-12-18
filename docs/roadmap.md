@@ -29,5 +29,5 @@ and the Swift bridge holds about 20 MB ([findings](findings/baseline-memory.md))
 
 ## Open decisions
 
-- ADR 0001 (Go C archive) and ADR 0002 (AGPL-3.0) await the user's acceptance.
+- ADR 0002 (AGPL-3.0) awaits the user's acceptance.
 - The name `lightchat` is a placeholder: the user.

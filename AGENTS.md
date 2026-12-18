@@ -13,12 +13,14 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 - Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: `go vet ./... && go test ./...` in `core/`; `scripts/build-core.sh`, then `swift test` in `swift/LightCore/`.
 - User-facing strings: EN and PL.
 - Platform: macOS 27 and later only.
+- Application ID: `LIGHTCHAT_APP_ID` in the project-level build settings of `app/Lightchat/Lightchat.xcodeproj/project.xcproj`; targets derive their bundle IDs from it.
 
 ## Layout
 
 ```text
 core/       Go module over messagix: session/ runs an account, cmd/lightcore is the C API, cmd/spike the spike
 swift/LightCore/ Swift package over the C library; scripts/build-core.sh builds the library first
+app/        the Xcode project of the Lightchat app; build after scripts/build-core.sh
 spike-login/ Swift helper that logs in through a web view and saves the session cookies
 docs/       roadmap, ADRs, findings
 scripts/    entry points, run locally and by CI; spike.sh runs the spike, update-messagix.sh updates messagix
