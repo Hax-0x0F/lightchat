@@ -15,6 +15,9 @@ struct MainView: View {
         } detail: {
             if let chat = model.chat(model.selection) {
                 ChatView(chat: chat)
+            } else if model.needsSignIn {
+                // Nothing to choose yet; the sign-in sheet covers the window.
+                Color.clear
             } else {
                 ContentUnavailableView("No Chat Selected", systemImage: "bubble.left.and.bubble.right",
                                        description: Text("Choose a chat in the sidebar."))

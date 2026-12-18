@@ -33,7 +33,7 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Initials(name: chat.displayName, group: chat.kind == .group)
+            Initials(name: chat.name, group: chat.kind == .group)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(chat.displayName)
@@ -99,8 +99,9 @@ struct Initials: View {
             .fill(.fill.secondary)
             .frame(width: 28, height: 28)
             .overlay {
-                if group && letters.isEmpty {
-                    Image(systemName: "person.2.fill").font(.caption).foregroundStyle(.primary)
+                if letters.isEmpty {
+                    // An unnamed chat has no initials; the placeholder name would give meaningless ones.
+                    Image(systemName: group ? "person.2.fill" : "person.fill").font(.caption).foregroundStyle(.primary)
                 } else {
                     Text(letters.uppercased()).font(.caption.weight(.medium)).foregroundStyle(.primary)
                 }

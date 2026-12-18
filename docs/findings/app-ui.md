@@ -35,6 +35,29 @@ after the window has had time to redraw.
 - Evidence: `shot` and the frames of the static texts for the same window state, 2026-12-18.
 - Confidence: likely (2026-12-18). The cause, a window that is not redrawn while covered, was not checked.
 
+## A bar in `safeAreaInset` lets the transcript scroll under it
+
+The pinned bar was a `safeAreaInset(edge: .top)` with a `.bar` background. The scroll view extends under such an
+inset, and `.bar` is a material, so the time row and bubbles that scrolled under it showed through the bar
+(reported on the owner's session). `ChatView` now puts the bar in a `VStack` above the transcript with an opaque
+`.windowBackground`. The scroll view starts below the bar and cuts a bubble at the bar's lower edge. The composer
+stays a translucent `safeAreaBar`: the transcript does scroll under it, which is what a material is for.
+
+- Evidence: demo build, "Weekend Hike" scrolled to scroll bar 0.5 through the accessibility API; the shot before
+  the change shows a time row inside the bar's area, the shot after shows only the pinned text there,
+  2026-12-18.
+- Confidence: confirmed (2026-12-18) in the dark appearance. The light appearance was checked in the final matrix.
+
+## `-signedOut` shows the sign-in sheet without touching the Keychain
+
+`Lightchat -signedOut` starts without a session in Debug builds, so the sign-in sheet can be checked on a Mac that
+holds a real session. The flag also makes `signIn` and `signOut` skip the Keychain, so a stray click through the
+web view cannot replace the stored session. Release builds have no such argument.
+
+- Evidence: launched with `mac.py launch APP -signedOut`; the accessibility tree listed a `Sheet` with the sign-in
+  button, 2026-12-18.
+- Confidence: confirmed (2026-12-18). A completed sign-in under the flag was not tried, on purpose.
+
 ## `-demo` shows synthetic chats in Debug builds
 
 `Lightchat -demo` fills the app with invented chats (groups, 1:1, encrypted, pinned, every preview kind) from
