@@ -1,0 +1,256 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld unread" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nieprzeczytane: %lld"
+          }
+        }
+      }
+    },
+    "Account" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Konto"
+          }
+        }
+      }
+    },
+    "Attachment or other content" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Załącznik lub inna zawartość"
+          }
+        }
+      }
+    },
+    "Choose a chat in the sidebar." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wybierz czat na pasku bocznym"
+          }
+        }
+      }
+    },
+    "Connecting…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Łączę…"
+          }
+        }
+      }
+    },
+    "Could not save the session to the Keychain." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie udało się zapisać sesji w pęku kluczy."
+          }
+        }
+      }
+    },
+    "Disconnected" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Rozłączono"
+          }
+        }
+      }
+    },
+    "Lightchat" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Lightchat"
+          }
+        }
+      }
+    },
+    "Lightchat forgets the session on this Mac. Its encryption device stays on your account until you remove it in Facebook’s settings." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Lightchat usuwa sesję z tego Maca. Urządzenie szyfrowania pozostaje na Twoim koncie, dopóki nie usuniesz go w ustawieniach Facebooka."
+          }
+        }
+      }
+    },
+    "Lightchat shows your Messenger chats. Sign in with your Facebook account to continue; your password goes only to Facebook." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Lightchat wyświetla Twoje czaty z Messengera. Aby kontynuować, zaloguj się na swoje konto na Facebooku; hasło trafia wyłącznie do Facebooka."
+          }
+        }
+      }
+    },
+    "Loading Chats…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wczytuję czaty…"
+          }
+        }
+      }
+    },
+    "Messages that arrive while Lightchat runs appear here." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wiadomości odebrane, gdy Lightchat jest uruchomiony, pojawią się tutaj"
+          }
+        }
+      }
+    },
+    "Messenger, Lightly" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Messenger w lekkim wydaniu"
+          }
+        }
+      }
+    },
+    "No Chat Selected" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie wybrano czatu"
+          }
+        }
+      }
+    },
+    "No New Messages" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Brak nowych wiadomości"
+          }
+        }
+      }
+    },
+    "Not signed in" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie zalogowano"
+          }
+        }
+      }
+    },
+    "Pinned message" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Przypięta wiadomość"
+          }
+        }
+      }
+    },
+    "Sign In with Facebook" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zaloguj się przez Facebooka"
+          }
+        }
+      }
+    },
+    "Sign Out" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wyloguj"
+          }
+        }
+      }
+    },
+    "Sign out of Facebook?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wylogować z Facebooka?"
+          }
+        }
+      }
+    },
+    "Sign Out…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wyloguj…"
+          }
+        }
+      }
+    },
+    "Signed in as" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zalogowano jako"
+          }
+        }
+      }
+    },
+    "This message could not be decrypted." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie udało się odszyfrować tej wiadomości."
+          }
+        }
+      }
+    },
+    "Unknown error" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nieznany błąd"
+          }
+        }
+      }
+    },
+    "Unnamed Chat" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Czat bez nazwy"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.3"
+}
