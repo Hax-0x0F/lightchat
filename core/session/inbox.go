@@ -118,6 +118,7 @@ func (in *inbox) seen(jidUser string, group bool, timestampMs int64) bool {
 		if jid == id {
 			if t := in.threads[key]; t != nil && t.lastActivity < timestampMs {
 				t.lastActivity = timestampMs
+				return true
 			}
 			return false
 		}
@@ -178,4 +179,29 @@ func (in *inbox) lookup(id string) (Thread, bool) {
 		}
 	}
 	return Thread{}, false
+}
+
+// touch moves a thread's last activity forward to timestampMs and reports
+// whether that changed the list. id is a Thread ID as the snapshot shows it:
+// the plain thread key, or the JID user of an encrypted chat.
+func (in *inbox) touch(id string, timestampMs int64) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return false
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	key := n
+	for k, jid := range in.jidFor {
+		if jid == n {
+			key = k
+			break
+		}
+	}
+	t := in.threads[key]
+	if t == nil || t.lastActivity >= timestampMs {
+		return false
+	}
+	t.lastActivity = timestampMs
+	return true
 }

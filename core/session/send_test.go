@@ -95,3 +95,46 @@ func TestSendToEncryptedChatNeedsTheEncryptionClient(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestTouchMovesAChatUpTheListThroughAMappedThread(t *testing.T) {
+	in := newInbox()
+	in.apply(&table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
+			{ThreadKey: 1000, ThreadType: table.ONE_TO_ONE, LastActivityTimestampMs: 10},
+			{ThreadKey: 200, ThreadName: "Group", ThreadType: table.GROUP_THREAD, LastActivityTimestampMs: 20},
+		},
+		LSVerifyHybridThreadExists: []*table.LSVerifyHybridThreadExists{{ThreadKey: 1000, ThreadJID: 555}},
+	})
+	if got := in.snapshot(); got[0].ID != "200" {
+		t.Fatalf("before: %+v", got)
+	}
+	if !in.touch("555", 30) {
+		t.Fatal("touch by the encrypted chat ID reported no change")
+	}
+	if got := in.snapshot(); got[0].ID != "555" || got[0].LastActivity != 30 {
+		t.Fatalf("after: %+v", got)
+	}
+	if in.touch("555", 30) || in.touch("555", 5) {
+		t.Error("touch with a time that is not newer reported a change")
+	}
+	if !in.touch("200", 40) {
+		t.Fatal("touch by a plain thread key reported no change")
+	}
+	if in.touch("999", 50) || in.touch("junk", 50) {
+		t.Error("touch of an unknown chat reported a change")
+	}
+}
+
+func TestSeenReportsANewerMessageInAMappedThread(t *testing.T) {
+	in := newInbox()
+	in.apply(&table.LSTable{
+		LSDeleteThenInsertThread:   []*table.LSDeleteThenInsertThread{{ThreadKey: 1000, ThreadType: table.ONE_TO_ONE, LastActivityTimestampMs: 10}},
+		LSVerifyHybridThreadExists: []*table.LSVerifyHybridThreadExists{{ThreadKey: 1000, ThreadJID: 555}},
+	})
+	if !in.seen("555", false, 20) {
+		t.Error("a newer message in a mapped chat did not report a change")
+	}
+	if in.seen("555", false, 20) {
+		t.Error("the same time reported a change twice")
+	}
+}

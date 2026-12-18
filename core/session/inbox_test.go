@@ -36,9 +36,10 @@ func TestInboxUsesTheEncryptedChatIDForMappedThreads(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "100000000000001" || !got[0].Encrypted || got[0].Name != "Ana" {
 		t.Fatalf("snapshot = %+v", got)
 	}
-	// A message in that encrypted chat must not add a second entry.
-	if in.seen("100000000000001", false, 9) {
-		t.Fatal("seen added a duplicate of a mapped thread")
+	// A message in that encrypted chat must not add a second entry, but it
+	// moves the chat's time, so the list changed and must be sent again.
+	if !in.seen("100000000000001", false, 9) {
+		t.Fatal("seen did not report the newer time of a mapped thread")
 	}
 	if got := in.snapshot(); len(got) != 1 || got[0].LastActivity != 9 {
 		t.Fatalf("after seen: %+v", got)
