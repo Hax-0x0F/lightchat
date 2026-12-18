@@ -32,7 +32,7 @@ struct MainView: View {
         switch model.phase {
         case .signedOut: ""
         case .connecting: String(localized: "Connecting…")
-        case .online: model.accountName ?? ""
+        case .online: ""
         case .offline(let reason): reason
         }
     }
@@ -89,7 +89,11 @@ struct Initials: View {
     let group: Bool
 
     var body: some View {
-        let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+        let letters = name.split(separator: " ")
+            .compactMap { word in word.first(where: \.isLetter) }
+            .prefix(2)
+            .map(String.init)
+            .joined()
         Circle()
             .fill(.quaternary)
             .frame(width: 32, height: 32)
