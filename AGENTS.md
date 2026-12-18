@@ -92,6 +92,17 @@ Look a term up with `python3 -I .baseline/check_repo.py --term <word>`.
 
 `handoff/` in the main checkout holds private notes between sessions; Git ignores it. `HANDOFF.md` holds state, agreements and next steps, `lab.md` local test data and hosts. Older entries move to `log-YYYY-MM-DD.md`. Check live state before acting on a note. No secrets, even here.
 
+### Parallel work
+
+Each task runs in its own Git worktree, with its own agent and branch. Load the `repo-herdr` skill before you drive herdr, wait for an agent or merge its branch.
+
+- **Coordinator:** the session in the main checkout. It plans with the user, writes briefs, starts agents after the user agrees, reviews their branches, merges when the user agrees and keeps the tracker and handoff current. It writes no code: it edits only docs, handoff and ADR status, and makes release commits, rebases and merges.
+- **Task agent:** a session in a linked worktree, where `git rev-parse --git-dir` differs from `--git-common-dir`. It follows its brief, changes only the files the brief allows and commits on its branch. Its report ends with the HEAD hash on which `scripts/check.sh` passed. It never pushes, merges, starts agents or edits the tracker.
+- Worktree labels and agent names are `<prefix>-<task>`. Touch only this project's workspaces and agents.
+- New work gets a new agent and brief, not a prompt to a finished session.
+- Without herdr the roles stay the same: the user starts a separate session in a new `git worktree`.
+- Real secrets (user vaults, keychain items, passwords, sudo) never enter panes; test vaults and lab credentials may.
+
 ### Application
 
 - The application ID, the signing identity and each version number are defined in one place, named in the project section. Never hard-code them elsewhere.
