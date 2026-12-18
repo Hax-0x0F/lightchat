@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "" : {
+
+    },
     "%lld unread" : {
       "localizations" : {
         "pl" : {
@@ -181,6 +184,16 @@
         }
       }
     },
+    "Sent by you" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wysłane przez Ciebie"
+          }
+        }
+      }
+    },
     "Sign In with Facebook" : {
       "localizations" : {
         "pl" : {
@@ -251,6 +264,16 @@
         }
       }
     },
+    "Today" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Dzisiaj"
+          }
+        }
+      }
+    },
     "Unknown error" : {
       "localizations" : {
         "pl" : {
@@ -267,6 +290,16 @@
           "stringUnit" : {
             "state" : "machine_translated",
             "value" : "Czat bez nazwy"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wczoraj"
           }
         }
       }

@@ -18,12 +18,19 @@ struct Transcript: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 6) {
-                ForEach(messages) { message in
-                    Bubble(message: message, own: model.isOwn(message))
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { entry in
+                    VStack(spacing: 0) {
+                        if let header = entry.header {
+                            TimeHeader(date: entry.message.timestamp, withDay: header == .dayAndTime)
+                        }
+                        Bubble(message: entry.message, own: entry.own)
+                            .padding(.top, entry.header == nil && entry.sameSender ? 2 : 8)
+                    }
                 }
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.vertical, 8)
         }
         .scrollPosition($position)
         .onAppear { position.scrollTo(edge: .bottom) }
@@ -43,6 +50,34 @@ struct Transcript: View {
                 position.scrollTo(edge: .bottom)
             }
         }
+    }
+
+    /// More than this between two messages starts a new time row.
+    private static let timeGap: TimeInterval = 15 * 60
+
+    private var entries: [Entry] {
+        let calendar = Calendar.current
+        var previous: Message?
+        return messages.map { message in
+            defer { previous = message }
+            let own = model.isOwn(message)
+            guard let previous else { return Entry(message: message, own: own, header: .dayAndTime, sameSender: false) }
+            let header: Entry.Header? =
+                !calendar.isDate(previous.timestamp, inSameDayAs: message.timestamp) ? .dayAndTime
+                : message.timestamp.timeIntervalSince(previous.timestamp) > Self.timeGap ? .time
+                : nil
+            return Entry(message: message, own: own, header: header, sameSender: previous.senderID == message.senderID)
+        }
+    }
+
+    /// A message with what the transcript puts before it.
+    private struct Entry: Identifiable {
+        enum Header { case time, dayAndTime }
+        let message: Message
+        let own: Bool
+        let header: Header?
+        let sameSender: Bool
+        var id: String { message.id }
     }
 
     /// What the scroll view reports: the content height, the viewport height and
