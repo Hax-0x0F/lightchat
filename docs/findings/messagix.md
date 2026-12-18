@@ -117,7 +117,9 @@ reports a wrong PIN as `RecoveryError` with the attempts Meta says are left; at 
 This version has no recovery-code login: mautrix-meta's `recovery_code` option exists only on its main
 branch after `v0.2612.0`, so core supports the PIN only. Archive pages hold up to the requested count of
 messages, newest first, each with edits, reactions and unsends as supplementals; core applies edits and
-unsends and leaves out reactions.
+unsends and leaves out reactions. `securehistory.Device` marshals to JSON with its storage key pair, mailbox
+root key, OCMF client state and epoch keys, all secret, and does not record the identity key it was enrolled
+with; core stores that key beside it (ADR 0007).
 
 - Evidence: `pkg/connector/login_history.go`, `history.go`, `backfill_e2ee.go` and
   `pkg/messagix/securehistory` in the module cache at `v0.2612.0`, read 2026-12-18; the reference clone at

@@ -63,7 +63,9 @@ For example (examples in code blocks are not rules):
 
 ### History PIN
 
-- **Status:** undecided
+- **Status:** decided (2026-12-18): docs and code say history PIN; the interface says Encrypted chats PIN.
+- **Interface:** Encrypted chats PIN
+- **PL:** PIN czatów szyfrowanych
 - **Is:** the six-digit PIN the account owner set in Messenger to protect the end-to-end encrypted backup.
   Entering it once lets Lightchat read encrypted messages sent before its encryption device existed.
 - **Is not:** the Facebook password, or a recovery code, which unlocks the same backup without the PIN.
@@ -79,5 +81,5 @@ For example (examples in code blocks are not rules):
 
 - **Status:** not shown
 - **Is:** the entry Lightchat adds to the account's encrypted backup after the history PIN is accepted; its keys
-  are in `history.json` and let core read the encrypted message archive.
+  are in the Keychain and let core read the encrypted message archive.
 - **Is not:** an encryption device: it sends and receives nothing.

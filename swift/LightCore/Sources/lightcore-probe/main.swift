@@ -8,7 +8,9 @@
 // --history-pin restores encrypted history: when core asks for the history
 // PIN, the probe reads it from the terminal without echo and sends it once.
 // It uses only the encryption device the spike registered; without one it
-// stops instead of registering a new device.
+// stops instead of registering a new device. The history device is kept in
+// the login Keychain under the service lightcore-probe.history-device, apart
+// from the app's item; later runs restore with it without the PIN.
 import Darwin
 import Foundation
 import LightCore
@@ -37,7 +39,8 @@ let session = try Session(configuration: SessionConfiguration(
     cookies: cookies, dataDirectory: dir, encryptedChats: true,
     logFile: dir.appendingPathComponent("lightcore-probe.log"),
     debugLogging: ProcessInfo.processInfo.environment["LIGHTCORE_DEBUG"] == "1",
-    allowsNewDevice: !historyMode))
+    allowsNewDevice: !historyMode,
+    historyDeviceKeychain: HistoryDeviceKeychain(service: "lightcore-probe.history-device")))
 let started = Date()
 print(String(format: "started, footprint %.0f MB", footprintMB()))
 

@@ -13,16 +13,25 @@ public struct SessionConfiguration: Encodable, Sendable {
     /// Whether core may register a new encryption device when
     /// `dataDirectory` holds none. Checks against a real account turn it off.
     public var allowsNewDevice: Bool
+    /// Where the history device's keys are kept, one item per account
+    /// (`c_user`). Not sent to core as such: `Session` reads the item and saves
+    /// what core hands back.
+    public var historyDeviceKeychain: HistoryDeviceKeychain
 
     public init(cookies: [String: String], dataDirectory: URL? = nil, encryptedChats: Bool = true,
-                logFile: URL? = nil, debugLogging: Bool = false, allowsNewDevice: Bool = true) {
+                logFile: URL? = nil, debugLogging: Bool = false, allowsNewDevice: Bool = true,
+                historyDeviceKeychain: HistoryDeviceKeychain = .standard) {
         self.cookies = cookies
         self.dataDirectory = dataDirectory
         self.encryptedChats = encryptedChats
         self.logFile = logFile
         self.debugLogging = debugLogging
         self.allowsNewDevice = allowsNewDevice
+        self.historyDeviceKeychain = historyDeviceKeychain
     }
+
+    /// The account the history device item belongs to.
+    var historyDeviceAccount: String { cookies["c_user"] ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case cookies
@@ -41,6 +50,37 @@ public struct SessionConfiguration: Encodable, Sendable {
         try c.encodeIfPresent(logFile?.path, forKey: .logFile)
         try c.encode(debugLogging, forKey: .debugLogging)
         if !allowsNewDevice { try c.encode(true, forKey: .noNewDevice) }
+    }
+}
+
+/// What `lc_start` gets: the configuration and the stored history device, read
+/// from the Keychain only when encrypted chats are on. A read that fails is
+/// passed on as text, so core refuses to add a second history device.
+struct StartConfiguration: Encodable {
+    let configuration: SessionConfiguration
+    var historyDevice: Data?
+    var historyDeviceError: String?
+
+    init(_ configuration: SessionConfiguration) {
+        self.configuration = configuration
+        guard configuration.encryptedChats else { return }
+        do {
+            historyDevice = try configuration.historyDeviceKeychain.load(account: configuration.historyDeviceAccount)
+        } catch {
+            historyDeviceError = error.description
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case historyDevice = "history_device"
+        case historyDeviceError = "history_device_error"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try configuration.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(historyDevice, forKey: .historyDevice) // base64, as Go decodes []byte
+        try c.encodeIfPresent(historyDeviceError, forKey: .historyDeviceError)
     }
 }
 
@@ -93,11 +133,14 @@ public final class Session: Sendable {
 
     public init(configuration: SessionConfiguration) throws {
         let (stream, continuation) = AsyncStream<Event>.makeStream(bufferingPolicy: .unbounded)
-        let sink = Unmanaged.passRetained(EventSink(continuation: continuation))
-        let json = String(decoding: try JSONEncoder().encode(configuration), as: UTF8.self)
+        let sink = Unmanaged.passRetained(EventSink(
+            continuation: continuation,
+            keychain: configuration.historyDeviceKeychain,
+            account: configuration.historyDeviceAccount))
+        let json = String(decoding: try JSONEncoder().encode(StartConfiguration(configuration)), as: UTF8.self)
         var errorOut: UnsafeMutablePointer<CChar>?
         let handle = json.withCString { config in
-            lc_start(UnsafeMutablePointer(mutating: config), eventCallback, sink.toOpaque(), &errorOut)
+            lc_start(UnsafeMutablePointer(mutating: config), eventCallback, storeCallback, sink.toOpaque(), &errorOut)
         }
         guard handle != 0 else {
             let message = errorOut.map { String(cString: $0) } ?? "lightcore did not start"
@@ -174,12 +217,32 @@ public final class Session: Sendable {
     }
 }
 
-/// Receives events from Go threads. The continuation is thread-safe.
+/// Receives events and history device items from Go threads. The
+/// continuation and the Keychain are thread-safe.
 final class EventSink: Sendable {
     let continuation: AsyncStream<Event>.Continuation
+    let keychain: HistoryDeviceKeychain
+    let account: String
 
-    init(continuation: AsyncStream<Event>.Continuation) {
+    init(continuation: AsyncStream<Event>.Continuation, keychain: HistoryDeviceKeychain, account: String) {
         self.continuation = continuation
+        self.keychain = keychain
+        self.account = account
+    }
+
+    /// Saves the history device item core handed over, or deletes it for nil.
+    /// Returns 0 on success, else the Keychain status, which core reports.
+    func store(_ item: Data?) -> Int32 {
+        do {
+            if let item {
+                try keychain.save(item, account: account)
+            } else {
+                try keychain.delete(account: account)
+            }
+            return 0
+        } catch {
+            return error.status == 0 ? -1 : error.status
+        }
     }
 
     func receive(_ json: String) {
@@ -192,4 +255,13 @@ final class EventSink: Sendable {
 private let eventCallback: lc_event_cb = { context, json in
     guard let context, let json else { return }
     Unmanaged<EventSink>.fromOpaque(context).takeUnretainedValue().receive(String(cString: json))
+}
+
+/// Core's bytes are wrapped without a copy: they are valid during the call,
+/// which is as long as the Keychain needs them, and core clears them after.
+let storeCallback: lc_store_cb = { context, bytes, count in
+    guard let context else { return -1 }
+    let sink = Unmanaged<EventSink>.fromOpaque(context).takeUnretainedValue()
+    guard let bytes else { return sink.store(nil) }
+    return sink.store(Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none))
 }

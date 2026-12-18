@@ -25,13 +25,23 @@ message comes back later on `events` with the same `id`, so key messages by `id`
 arrives on `events` as an event whose `history` holds a `HistoryStatus`; its kind is `.unknown` until the
 app handles it, because a new `Event.Kind` case would break the app's exhaustive switch. Restored messages
 arrive as `.message` with `history` set, so they can be kept out of unread counts and notifications. Show the PIN prompt when the
-state is `.needsPIN`; after `.wrongPIN`, ask the person again rather than resending. Details:
+state is `.needsPIN`; after `.wrongPIN`, ask the person again rather than resending. The interface calls the
+history PIN "Encrypted chats PIN" ([glossary](../../docs/glossary.md#history-pin)). Details:
 [core/README.md](../../core/README.md#encrypted-history).
+
+`Session` keeps the history device's keys in the login Keychain, one item per account, under
+`SessionConfiguration.historyDeviceKeychain`: by default the service `<bundle ID>.history-device`. It reads
+the item at start and saves or deletes it when core asks
+([ADR 0007](../../docs/adr/0007-keep-the-history-device-in-the-keychain.md)). Tests use a service of their
+own per test and delete their items.
 
 `lightcore-probe --history-pin` waits for `.needsPIN`, reads the PIN from the terminal without echo, sends
 it once and prints how many messages came back in how many chats, and the memory footprint. It refuses to
 run without the spike's `e2ee.db` and never registers a new encryption device. Run it in your own
-terminal: the PIN must not pass through a shared pane or a log.
+terminal: the PIN must not pass through a shared pane or a log. It keeps the history device under the
+service `lightcore-probe.history-device`, apart from the app, so a second run restores without asking.
+Expect macOS to ask whether `lightcore-probe` may use that item on the first run after each rebuild: the
+binary is signed ad hoc and the item trusts the binary that created it (not yet observed). To start over, delete the item: `security delete-generic-password -s lightcore-probe.history-device`.
 
 The library is Apple silicon only and needs macOS 27. It is about 56 MB as a static archive; the linked
 app takes only what it uses.

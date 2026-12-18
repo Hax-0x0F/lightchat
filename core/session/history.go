@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -30,6 +31,10 @@ var (
 	ErrNoEncryptionDevice = errors.New("encrypted chats are not connected with an encryption device")
 	ErrHistoryBusy        = errors.New("encrypted history is already being restored")
 	ErrHistoryRestored    = errors.New("encrypted history is already restored on this Mac")
+	// ErrHistoryDeviceUnreadable: the app could not read the stored history
+	// device (Config.HistoryDeviceError). Restoring is refused, since a new
+	// history device would replace one that may still be stored.
+	ErrHistoryDeviceUnreadable = errors.New("the stored history device could not be read")
 )
 
 // HistoryState is where restoring encrypted history stands. The values are
@@ -78,8 +83,24 @@ var historyFetchDelay = time.Second
 
 var historyPINPattern = regexp.MustCompile(`^[0-9]{6}$`)
 
-// historyFile holds the history device next to the encryption device store.
-const historyFile = "history.json"
+// legacyHistoryFile is where an earlier build kept the history device, beside
+// e2ee.db. startHistory moves one into the HistoryStore once and deletes it.
+const legacyHistoryFile = "history.json"
+
+// HistoryStore saves the history device where the app keeps keys: LightCore
+// writes data to the Keychain as one item, and nil data deletes the item
+// (ADR 0007). The app passes the item back in Config.HistoryDevice at the
+// next start. Core saves a new device before it tells Meta about it, so an
+// error stops the restore. data is valid only during the call; core clears
+// it afterwards.
+type HistoryStore func(data []byte) error
+
+// storedHistoryDevice is the item a HistoryStore keeps: the history device
+// and the public identity key of the encryption device it was added for.
+type storedHistoryDevice struct {
+	Identity []byte                `json:"identity"`
+	Device   *securehistory.Device `json:"device"`
+}
 
 // historyArchive is what restoring history needs from messagix's
 // securehistory package. Tests replace it with a fake.
@@ -137,6 +158,7 @@ type historyRestore struct {
 	busy   bool
 	backup *securehistory.Backup
 	device *securehistory.Device // enrolled, or pending while Enrollment is set
+	stored []byte                // Config.HistoryDevice until startHistory reads it
 }
 
 // RestoreHistory checks the history PIN with Meta, adds a history device for
@@ -157,6 +179,9 @@ func (r *runner) restoreHistory(ctx context.Context, pin string) error {
 	r.mu.Unlock()
 	if archive == nil || identity == nil {
 		return ErrNoEncryptionDevice
+	}
+	if r.cfg.HistoryDeviceError != "" {
+		return ErrHistoryDeviceUnreadable
 	}
 	if !r.claimHistory() {
 		return ErrHistoryBusy
@@ -195,7 +220,7 @@ func (r *runner) restore(ctx context.Context, archive historyArchive, identity *
 		r.historyFailed(ctx, err)
 		return
 	}
-	// Saved before Meta hears of it, so a crash in between can be confirmed
+	// Stored before Meta hears of it, so a crash in between can be confirmed
 	// later with the same request ID instead of enrolling twice.
 	enrollment.Device.Enrollment = enrollment.Info
 	if err := r.saveHistoryDevice(enrollment.Device); err != nil {
@@ -221,13 +246,14 @@ func (r *runner) startHistory(ctx context.Context) {
 	if archive == nil || !r.claimHistory() {
 		return
 	}
-	device, err := loadHistoryDevice(r.historyPath())
+	device, err := r.storedDevice()
 	if err != nil {
-		r.log.Warn().Err(err).Msg("Reading the history device failed")
+		r.releaseHistory()
+		r.historyFailed(ctx, err)
+		return
 	}
 	switch {
 	case device != nil && device.ID != "":
-		r.setHistoryDevice(device)
 		defer r.releaseHistory()
 		r.emitHistory(History{State: HistoryRestoring}, nil)
 		r.backfillHistory(ctx, archive, device)
@@ -522,31 +548,89 @@ func (r *runner) setHistoryDevice(d *securehistory.Device) {
 	r.history.device = d
 }
 
-func (r *runner) historyPath() string {
-	return filepath.Join(r.cfg.DataDir, historyFile)
+// storedDevice returns the history device the app passed in at start,
+// moving a legacy history.json into the store first. An item core cannot
+// use, damaged or added for another encryption device, is deleted and
+// counts as none, so the person is asked for the PIN again.
+func (r *runner) storedDevice() (*securehistory.Device, error) {
+	if msg := r.cfg.HistoryDeviceError; msg != "" {
+		return nil, fmt.Errorf("%w: %s", ErrHistoryDeviceUnreadable, msg)
+	}
+	r.mu.Lock()
+	data, identity := r.history.stored, r.identity
+	r.history.stored = nil
+	r.mu.Unlock()
+	defer clear(data)
+	if len(data) == 0 {
+		return r.migrateHistoryFile()
+	}
+	// The error is not logged: a decoding error may quote the item.
+	var item storedHistoryDevice
+	if err := json.Unmarshal(data, &item); err != nil || item.Device == nil {
+		r.log.Warn().Msg("The stored history device is damaged; deleting it")
+		r.dropHistoryDevice()
+		return nil, nil
+	}
+	if identity == nil || !bytes.Equal(item.Identity, identity.Pub[:]) {
+		r.log.Warn().Msg("The stored history device belongs to another encryption device; deleting it")
+		r.dropHistoryDevice()
+		return nil, nil
+	}
+	r.setHistoryDevice(item.Device)
+	return item.Device, nil
 }
 
-// saveHistoryDevice writes d with mode 600, the way e2ee.db is kept: it
-// holds keys to the account's encrypted backup.
+// migrateHistoryFile moves the history device an earlier build kept in
+// history.json into the store and deletes the file. The file sat beside
+// e2ee.db, so the device belongs to this encryption device. When the store
+// refuses it, the file stays for the next start.
+func (r *runner) migrateHistoryFile() (*securehistory.Device, error) {
+	path := filepath.Join(r.cfg.DataDir, legacyHistoryFile)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("read %s: %w", legacyHistoryFile, err)
+	}
+	defer clear(data)
+	var d securehistory.Device
+	if err := json.Unmarshal(data, &d); err != nil {
+		r.log.Warn().Msg("The legacy history device file is damaged; deleting it")
+		r.removeHistoryFile(path)
+		return nil, nil
+	}
+	if err := r.saveHistoryDevice(&d); err != nil {
+		return nil, err
+	}
+	r.removeHistoryFile(path)
+	r.log.Info().Msg("Moved the history device from the legacy file to the key store")
+	return &d, nil
+}
+
+func (r *runner) removeHistoryFile(path string) {
+	if err := os.Remove(path); err != nil {
+		r.log.Warn().Err(err).Msg("Removing the legacy history device file failed")
+	}
+}
+
+// saveHistoryDevice hands d to the app's HistoryStore with the identity key
+// of the encryption device it belongs to.
 func (r *runner) saveHistoryDevice(d *securehistory.Device) error {
-	data, err := json.Marshal(d)
+	r.mu.Lock()
+	identity := r.identity
+	r.mu.Unlock()
+	if r.store == nil {
+		return errors.New("save history device: the app gave no key store")
+	}
+	if identity == nil {
+		return fmt.Errorf("save history device: %w", ErrNoEncryptionDevice)
+	}
+	data, err := json.Marshal(storedHistoryDevice{Identity: identity.Pub[:], Device: d})
 	if err != nil {
-		return err
-	}
-	path := r.historyPath()
-	tmp, err := os.CreateTemp(filepath.Dir(path), historyFile+".*")
-	if err != nil {
 		return fmt.Errorf("save history device: %w", err)
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("save history device: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("save history device: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	defer clear(data)
+	if err := r.store(data); err != nil {
 		return fmt.Errorf("save history device: %w", err)
 	}
 	r.setHistoryDevice(d)
@@ -555,23 +639,12 @@ func (r *runner) saveHistoryDevice(d *securehistory.Device) error {
 
 func (r *runner) dropHistoryDevice() {
 	r.setHistoryDevice(nil)
-	if err := os.Remove(r.historyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		r.log.Warn().Err(err).Msg("Removing the history device failed")
+	if r.store == nil {
+		return
 	}
-}
-
-func loadHistoryDevice(path string) (*securehistory.Device, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
+	if err := r.store(nil); err != nil {
+		r.log.Warn().Err(err).Msg("Deleting the history device failed")
 	}
-	var d securehistory.Device
-	if err := json.Unmarshal(data, &d); err != nil {
-		return nil, fmt.Errorf("history device: %w", err)
-	}
-	return &d, nil
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) bool {
