@@ -13,11 +13,18 @@ owns the SwiftUI app and the bridge to it. The spike showed that the account wor
 encrypted chats included ([findings](findings/messagix.md#the-owners-account-works-through-messagix-encrypted-chats-included)),
 and the Swift bridge holds about 20 MB ([findings](findings/baseline-memory.md)). Scope of the first version: [ADR 0003](adr/0003-scope-of-the-first-version.md).
 
-## Current themes
+## Releases
 
-1. The app: window and Dock, thread list, one chat, the local history store
-   ([ADR 0004](adr/0004-keep-history-in-a-local-encrypted-database.md)), notifications.
-2. The rest of the first version's features, in the order of ADR 0003.
+Each release is a GitHub milestone.
+1. v0.1, daily driver for text: sending, the pinned message, Polish strings, stable signing, real CI,
+   and a visual pass that makes the window look like a Mac app.
+2. v0.2, history: restore encrypted history with the PIN, keep it in a local encrypted database
+   ([ADR 0004](adr/0004-keep-history-in-a-local-encrypted-database.md)), scroll back.
+3. v0.3, lives in the background: closing the window keeps the app running, Dock badge, notifications
+   with quick reply, typing indicators and read receipts, a check of the memory budget.
+4. v0.4, rich messages: photos and videos, reactions, replies, voice playback, stickers and GIFs.
+5. v0.5, the rest of the first version: search, editing and unsending. 1.0 follows when the scope of
+   [ADR 0003](adr/0003-scope-of-the-first-version.md) is done.
 
 ## Non-goals
 
