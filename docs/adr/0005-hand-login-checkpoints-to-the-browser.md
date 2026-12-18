@@ -11,9 +11,11 @@ another device. Its screens come from the server in Meta's Bloks format, and abo
 
 ## Decision
 
-When `messagix` reports a checkpoint it cannot pass itself, the app opens Facebook in the system's web
-authentication sheet, the user passes the checkpoint there, and the app takes over the session cookies.
-This is what mautrix-meta does for some of the same cases.
+When `messagix` reports a checkpoint it cannot pass itself, the app opens Facebook in a login sheet with
+its own non-persistent web view, the user passes the checkpoint there, and the app reads the session
+cookies from that web view's cookie store. The system's web authentication session cannot be used: it
+does not give the app the cookies. This is what mautrix-meta asks its clients to do for some of the same
+cases.
 
 ## Consequences
 
