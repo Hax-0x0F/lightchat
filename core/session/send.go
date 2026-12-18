@@ -115,9 +115,9 @@ func (r *runner) sendEncrypted(ctx context.Context, e2ee *whatsmeow.Client, t Th
 	if err != nil {
 		return nil, fmt.Errorf("send encrypted message: %w", err)
 	}
-	ts := resp.Timestamp.UnixMilli()
-	r.markActive(t.ID, ts)
-	return &Message{ID: id, ThreadID: t.ID, SenderID: account, Text: text, Timestamp: ts, Encrypted: true}, nil
+	msg := &Message{ID: id, ThreadID: t.ID, SenderID: account, Text: text, Timestamp: resp.Timestamp.UnixMilli(), Encrypted: true, previewKind: PreviewText}
+	r.markActive(msg)
+	return msg, nil
 }
 
 func (r *runner) sendPlain(ctx context.Context, cli *messagix.Client, t Thread, text string, otid int64, account string) (*Message, error) {
@@ -145,16 +145,17 @@ func (r *runner) sendPlain(ctx context.Context, cli *messagix.Client, t Thread, 
 	if err != nil {
 		return nil, err
 	}
-	msg.ThreadID, msg.SenderID, msg.Text = t.ID, account, text
-	r.markActive(t.ID, msg.Timestamp)
+	msg.ThreadID, msg.SenderID, msg.Text, msg.previewKind = t.ID, account, text, PreviewText
+	r.markActive(msg)
 	return msg, nil
 }
 
-// markActive moves the chat up the list after we sent into it, and tells the
-// app. Meta's echo is not enough: for a plain chat it updates the thread only
-// with a later sync table, and an encrypted chat gets no echo on this device.
-func (r *runner) markActive(threadID string, timestampMs int64) {
-	if r.inbox.touch(threadID, timestampMs) {
+// markActive moves the chat up the list after we sent m into it, makes m its
+// preview, and tells the app. Meta's echo is not enough: for a plain chat it
+// updates the thread only with a later sync table, and an encrypted chat gets
+// no echo on this device.
+func (r *runner) markActive(m *Message) {
+	if r.inbox.noteMessage(m) {
 		r.emitThreads()
 	}
 }

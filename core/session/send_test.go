@@ -96,7 +96,7 @@ func TestSendToEncryptedChatNeedsTheEncryptionClient(t *testing.T) {
 	}
 }
 
-func TestTouchMovesAChatUpTheListThroughAMappedThread(t *testing.T) {
+func TestASentMessageMovesAChatUpTheListThroughAMappedThread(t *testing.T) {
 	in := newInbox()
 	in.apply(&table.LSTable{
 		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
@@ -108,20 +108,24 @@ func TestTouchMovesAChatUpTheListThroughAMappedThread(t *testing.T) {
 	if got := in.snapshot(); got[0].ID != "200" {
 		t.Fatalf("before: %+v", got)
 	}
-	if !in.touch("555", 30) {
-		t.Fatal("touch by the encrypted chat ID reported no change")
+	sent := func(thread string, ts int64) bool {
+		return in.noteMessage(&Message{ID: "m", ThreadID: thread, SenderID: "1", Text: "hi", Timestamp: ts, previewKind: PreviewText})
 	}
-	if got := in.snapshot(); got[0].ID != "555" || got[0].LastActivity != 30 {
+	if !sent("555", 30) {
+		t.Fatal("a message in the encrypted chat reported no change")
+	}
+	got := in.snapshot()
+	if got[0].ID != "555" || got[0].LastActivity != 30 || got[0].Preview == nil || got[0].Preview.Text != "hi" {
 		t.Fatalf("after: %+v", got)
 	}
-	if in.touch("555", 30) || in.touch("555", 5) {
-		t.Error("touch with a time that is not newer reported a change")
+	if sent("555", 30) || sent("555", 5) {
+		t.Error("a message that is not newer reported a change")
 	}
-	if !in.touch("200", 40) {
-		t.Fatal("touch by a plain thread key reported no change")
+	if !sent("200", 40) {
+		t.Fatal("a message in a plain chat reported no change")
 	}
-	if in.touch("999", 50) || in.touch("junk", 50) {
-		t.Error("touch of an unknown chat reported a change")
+	if sent("999", 50) || sent("junk", 50) {
+		t.Error("a message in an unknown chat reported a change")
 	}
 }
 

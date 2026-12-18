@@ -20,6 +20,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 
@@ -163,10 +164,42 @@ type runner struct {
 	cli       *messagix.Client
 	e2ee      *whatsmeow.Client
 	accountID string
+	fetching  map[string]bool // encrypted groups whose participants were asked for
 }
 
 func (r *runner) emitThreads() {
-	r.emit(Event{Type: EventThreads, Threads: r.inbox.snapshot()})
+	threads := r.inbox.snapshot()
+	if e := r.log.Debug(); e.Enabled() {
+		previews, participants := 0, 0
+		for _, t := range threads {
+			if t.Preview != nil {
+				previews++
+			}
+			if len(t.Participants) > 0 {
+				participants++
+			}
+		}
+		e.Int("threads", len(threads)).Int("with_preview", previews).Int("with_participants", participants).Msg("Thread list")
+	}
+	r.emit(Event{Type: EventThreads, Threads: threads})
+}
+
+// applyTable folds a sync table into the thread list and emits what changed:
+// unpinned chats, the thread list, then the table's messages.
+func (r *runner) applyTable(tbl *table.LSTable) {
+	r.logPins(tbl)
+	r.applyPins(tbl)
+	changed := r.inbox.apply(tbl)
+	msgs := messagesFrom(tbl, r.pins)
+	for _, m := range msgs {
+		changed = r.inbox.noteMessage(m) || changed
+	}
+	if changed {
+		r.emitThreads()
+	}
+	for _, m := range msgs {
+		r.emit(Event{Type: EventMessage, Message: m})
+	}
 }
 
 func (r *runner) run(ctx context.Context) error {
@@ -179,30 +212,17 @@ func (r *runner) run(ctx context.Context) error {
 	r.cli, r.accountID = cli, strconv.FormatInt(user.GetFBID(), 10)
 	r.mu.Unlock()
 	r.emit(Event{Type: EventAccount, Account: &Account{ID: strconv.FormatInt(user.GetFBID(), 10), Name: user.GetName()}})
+	r.inbox.setAccount(user.GetFBID(), user.GetName())
 	r.log.Debug().Strs("table_fields", tbl.NonNilFields()).Msg("Messages page table")
-	r.logPins(tbl)
-	r.applyPins(tbl)
-	if r.inbox.apply(tbl) {
-		r.emitThreads()
-	}
 	// The messages page carries the latest messages of the first chats.
-	for _, m := range messagesFrom(tbl, r.pins) {
-		r.emit(Event{Type: EventMessage, Message: m})
-	}
+	r.applyTable(tbl)
 
 	connected := make(chan struct{}, 1)
 	cli.SetEventHandler(func(_ context.Context, raw any) {
 		switch evt := raw.(type) {
 		case *table.LSTable:
 			r.log.Debug().Strs("table_fields", evt.NonNilFields()).Msg("Socket table")
-			r.logPins(evt)
-			r.applyPins(evt)
-			if r.inbox.apply(evt) {
-				r.emitThreads()
-			}
-			for _, m := range messagesFrom(evt, r.pins) {
-				r.emit(Event{Type: EventMessage, Message: m})
-			}
+			r.applyTable(evt)
 		case *messagix.ConnectedEvent, *messagix.ReconnectedEvent:
 			r.emit(Event{Type: EventConnected})
 			select {
@@ -347,28 +367,29 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 	e2ee.AddEventHandler(func(raw any) {
 		switch evt := raw.(type) {
 		case *events.FBMessage:
-			if r.inbox.seen(evt.Info.Chat.User, evt.Info.IsGroup, evt.Info.Timestamp.UnixMilli()) {
-				r.emitThreads()
-			}
-			r.emit(Event{Type: EventMessage, Message: &Message{
-				ID:        evt.Info.ID,
-				ThreadID:  evt.Info.Chat.User,
-				SenderID:  evt.Info.Sender.User,
-				Text:      e2eeText(evt),
-				Timestamp: evt.Info.Timestamp.UnixMilli(),
-				Encrypted: true,
-			}})
+			text, kind := e2eeContent(evt)
+			r.encryptedMessage(ctx, e2ee, evt.Info.Chat, evt.Info.IsGroup, &Message{
+				ID:          evt.Info.ID,
+				ThreadID:    evt.Info.Chat.User,
+				SenderID:    evt.Info.Sender.User,
+				Text:        text,
+				Timestamp:   evt.Info.Timestamp.UnixMilli(),
+				Encrypted:   true,
+				previewKind: kind,
+			})
 		case *events.UndecryptableMessage:
-			r.emit(Event{Type: EventMessage, Message: &Message{
+			r.encryptedMessage(ctx, e2ee, evt.Info.Chat, evt.Info.IsGroup, &Message{
 				ID:            evt.Info.ID,
 				ThreadID:      evt.Info.Chat.User,
 				SenderID:      evt.Info.Sender.User,
 				Timestamp:     evt.Info.Timestamp.UnixMilli(),
 				Encrypted:     true,
 				Undecryptable: true,
-			}})
+				previewKind:   PreviewUndecryptable,
+			})
 		case *events.Connected:
 			r.emit(Event{Type: EventEncryptedConnected})
+			go r.fetchGroupParticipants(ctx, e2ee)
 		case *events.LoggedOut:
 			r.emit(Event{Type: EventError, Error: "the encryption device was logged out"})
 		}
@@ -379,11 +400,116 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 	return e2ee, nil
 }
 
-func e2eeText(evt *events.FBMessage) string {
-	if app, ok := evt.Message.(*waConsumerApplication.ConsumerApplication); ok {
-		return app.GetPayload().GetContent().GetMessageText().GetText()
+// encryptedMessage lists the chat of an encrypted message, makes the message
+// its preview, emits both, and asks for the participants of a group the
+// thread list does not know them for.
+func (r *runner) encryptedMessage(ctx context.Context, e2ee *whatsmeow.Client, chat waTypes.JID, group bool, m *Message) {
+	changed := r.inbox.seen(m.ThreadID, group, m.Timestamp)
+	changed = r.inbox.noteMessage(m) || changed
+	if changed {
+		r.emitThreads()
 	}
-	return ""
+	r.emit(Event{Type: EventMessage, Message: m})
+	if group && e2ee != nil && r.inbox.needsParticipants(m.ThreadID) {
+		go r.fetchParticipants(ctx, e2ee, chat)
+	}
+}
+
+// e2eeContent reads the text of an encrypted message and what it shows as in
+// the chat list. Reactions, edits and poll votes leave the preview alone.
+func e2eeContent(evt *events.FBMessage) (string, PreviewKind) {
+	app, ok := evt.Message.(*waConsumerApplication.ConsumerApplication)
+	if !ok {
+		return "", PreviewOther
+	}
+	content := app.GetPayload().GetContent()
+	switch c := content.GetContent().(type) {
+	case *waConsumerApplication.ConsumerApplication_Content_MessageText:
+		return c.MessageText.GetText(), PreviewText
+	case *waConsumerApplication.ConsumerApplication_Content_ExtendedTextMessage:
+		return c.ExtendedTextMessage.GetText().GetText(), PreviewText
+	case *waConsumerApplication.ConsumerApplication_Content_ImageMessage,
+		*waConsumerApplication.ConsumerApplication_Content_VideoMessage,
+		*waConsumerApplication.ConsumerApplication_Content_AudioMessage,
+		*waConsumerApplication.ConsumerApplication_Content_DocumentMessage,
+		*waConsumerApplication.ConsumerApplication_Content_StickerMessage,
+		*waConsumerApplication.ConsumerApplication_Content_ViewOnceMessage:
+		return "", PreviewAttachment
+	case *waConsumerApplication.ConsumerApplication_Content_ReactionMessage,
+		*waConsumerApplication.ConsumerApplication_Content_EditMessage,
+		*waConsumerApplication.ConsumerApplication_Content_PollUpdateMessage:
+		return "", ""
+	case nil:
+		// No content: an application message such as a revoke.
+		return "", ""
+	default:
+		return "", PreviewOther
+	}
+}
+
+// groupInfoDelay spaces out group lookups so a long list does not hit rate limits.
+const groupInfoDelay = 500 * time.Millisecond
+
+// fetchGroupParticipants asks the encryption client for the participants of every
+// encrypted group whose participants the sync did not carry.
+func (r *runner) fetchGroupParticipants(ctx context.Context, e2ee *whatsmeow.Client) {
+	for _, t := range r.inbox.snapshot() {
+		if t.Kind != ThreadGroup || !t.Encrypted || !r.inbox.needsParticipants(t.ID) {
+			continue
+		}
+		jid, err := chatJID(t)
+		if err != nil {
+			continue
+		}
+		r.fetchParticipants(ctx, e2ee, jid)
+		select {
+		case <-time.After(groupInfoDelay):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (r *runner) fetchParticipants(ctx context.Context, e2ee *whatsmeow.Client, jid waTypes.JID) {
+	if !r.claimParticipantsFetch(jid.User) {
+		return
+	}
+	info, err := e2ee.GetGroupInfo(ctx, jid)
+	if err != nil {
+		r.log.Info().Err(err).Msg("Fetching participants of an encrypted group failed")
+		r.releaseParticipantsFetch(jid.User)
+		return
+	}
+	ids := make([]int64, 0, len(info.Participants))
+	for _, p := range info.Participants {
+		if id, err := strconv.ParseInt(p.JID.User, 10, 64); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	r.log.Debug().Int("participants", len(ids)).Msg("Encrypted group participants")
+	if r.inbox.setParticipants(jid.User, ids) {
+		r.emitThreads()
+	}
+}
+
+// claimParticipantsFetch makes sure each group is looked up once at a time.
+func (r *runner) claimParticipantsFetch(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.fetching == nil {
+		r.fetching = make(map[string]bool)
+	}
+	if r.fetching[id] {
+		return false
+	}
+	r.fetching[id] = true
+	return true
+}
+
+func (r *runner) releaseParticipantsFetch(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.fetching, id)
 }
 
 func errString(err error) string {

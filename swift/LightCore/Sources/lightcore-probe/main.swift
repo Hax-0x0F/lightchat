@@ -43,6 +43,8 @@ for await event in session.events {
     case .threads:
         let th = event.chats
         print(t, "threads: \(th.count), encrypted \(th.filter(\.encrypted).count), direct \(th.filter { $0.kind == .direct }.count), group \(th.filter { $0.kind == .group }.count), unnamed \(th.filter { $0.name.isEmpty }.count)")
+        let kinds = Dictionary(grouping: th.compactMap { $0.preview?.kind.rawValue }, by: { $0 }).mapValues(\.count)
+        print(t, "  previews: \(th.filter { $0.preview != nil }.count) \(kinds.sorted { $0.key < $1.key }), encrypted with preview \(th.filter { $0.encrypted && $0.preview != nil }.count), with participants \(th.filter { !$0.participants.isEmpty }.count), participants per chat \(th.map(\.participants.count)), unnamed participants \(th.flatMap(\.participants).filter { $0.name.isEmpty }.count)")
     case .message:
         let m = event.message!
         print(t, "message in \(m.encrypted ? "encrypted" : "plain") chat\(m.undecryptable ? ", undecryptable" : "")")

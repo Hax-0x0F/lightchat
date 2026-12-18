@@ -58,9 +58,14 @@ public struct Chat: Decodable, Sendable, Equatable, Identifiable {
     public let kind: Kind
     public let encrypted: Bool
     public let lastActivity: Date
+    /// The last message as the chat list shows it; nil while core does not know it.
+    public let preview: Preview?
+    /// The people in the chat, the own account included (match it by `Account.id`);
+    /// empty while core does not know them.
+    public let participants: [Participant]
 
     enum CodingKeys: String, CodingKey {
-        case id, name, kind, encrypted
+        case id, name, kind, encrypted, preview, participants
         case lastActivity = "last_activity_ms"
     }
 
@@ -71,7 +76,40 @@ public struct Chat: Decodable, Sendable, Equatable, Identifiable {
         kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .other
         encrypted = try c.decode(Bool.self, forKey: .encrypted)
         lastActivity = Date(milliseconds: try c.decode(Int64.self, forKey: .lastActivity))
+        preview = try c.decodeIfPresent(Preview.self, forKey: .preview)
+        participants = try c.decodeIfPresent([Participant].self, forKey: .participants) ?? []
     }
+}
+
+/// A one-line summary of a chat's last message. The app words every kind but
+/// `.text` itself; `text` may still carry Meta's wording for `.other`.
+public struct Preview: Decodable, Sendable, Equatable {
+    public enum Kind: String, Decodable, Sendable {
+        case text, attachment, undecryptable, other
+    }
+
+    public let kind: Kind
+    public let text: String?
+    /// Who sent the message; nil when Meta did not say.
+    public let senderID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, text
+        case senderID = "sender_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .other
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        senderID = try c.decodeIfPresent(String.self, forKey: .senderID)
+    }
+}
+
+/// One person in a chat. `name` is empty when core knows no name for them.
+public struct Participant: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
 }
 
 public struct Message: Decodable, Sendable, Equatable, Identifiable {
