@@ -14,6 +14,7 @@ const (
 	EventAccount            EventType = "account"
 	EventThreads            EventType = "threads"
 	EventMessage            EventType = "message"
+	EventUnpinned           EventType = "unpinned"
 	EventConnected          EventType = "connected"
 	EventEncryptedConnected EventType = "encrypted_connected"
 	EventDisconnected       EventType = "disconnected"
@@ -27,7 +28,9 @@ type Event struct {
 	Account *Account  `json:"account,omitempty"`
 	Threads []Thread  `json:"threads,omitempty"`
 	Message *Message  `json:"message,omitempty"`
-	Error   string    `json:"error,omitempty"`
+	// ThreadID names the chat an EventUnpinned is about.
+	ThreadID string `json:"thread_id,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // Account is the logged-in user.
@@ -67,6 +70,9 @@ type Message struct {
 	Timestamp     int64  `json:"timestamp_ms"`
 	Encrypted     bool   `json:"encrypted"`
 	Undecryptable bool   `json:"undecryptable,omitempty"`
+	// Pinned marks the message the chat has pinned. Meta delivers it in the
+	// sync even when it is old, so it does not belong in the transcript.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 func threadKind(t table.ThreadType) (ThreadKind, bool) {
@@ -84,7 +90,8 @@ func threadKind(t table.ThreadType) (ThreadKind, bool) {
 	}
 }
 
-func messagesFrom(tbl *table.LSTable) []*Message {
+// messagesFrom lists the messages in tbl, marking the ones p says are pinned.
+func messagesFrom(tbl *table.LSTable, p *pins) []*Message {
 	if tbl == nil {
 		return nil
 	}
@@ -97,6 +104,13 @@ func messagesFrom(tbl *table.LSTable) []*Message {
 	}
 	for _, m := range tbl.LSUpsertMessage {
 		out = append(out, plainMessage(m.MessageId, m.ThreadKey, m.SenderId, m.Text, m.TimestampMs))
+	}
+	if p != nil {
+		for _, m := range out {
+			if key, err := strconv.ParseInt(m.ThreadID, 10, 64); err == nil && p.isPinned(key, m.ID) {
+				m.Pinned = true
+			}
+		}
 	}
 	return out
 }

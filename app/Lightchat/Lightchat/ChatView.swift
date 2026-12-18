@@ -9,6 +9,7 @@ struct ChatView: View {
 
     var body: some View {
         let messages = model.messages[chat.id] ?? []
+        let pinned = model.pinned[chat.id]
         Group {
             if messages.isEmpty {
                 ContentUnavailableView("No New Messages", systemImage: "text.bubble",
@@ -27,6 +28,11 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Composer(chat: chat)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let pinned {
+                PinnedBar(message: pinned)
+            }
         }
         .navigationTitle(chat.displayName)
     }
@@ -86,6 +92,31 @@ struct Composer: View {
                 failed = true
             }
         }
+    }
+}
+
+/// The chat's pinned message above the transcript, like Messenger's.
+struct PinnedBar: View {
+    let message: Message
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "pin.fill")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(message.undecryptable || message.text.isEmpty ? String(localized: "Pinned message") : message.text)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Pinned message"))
+        .accessibilityValue(Text(message.text))
+        .help(Text(message.timestamp, format: .dateTime))
     }
 }
 

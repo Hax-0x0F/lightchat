@@ -20,6 +20,14 @@ let contractJSON = #"""
     #expect(!message.encrypted && !message.undecryptable)
 }
 
+@Test func decodesPinnedMessagesAndUnpinEvents() throws {
+    let pinned = try JSONDecoder().decode(Event.self, from: Data(
+        #"{"type":"message","message":{"id":"m","thread_id":"7","sender_id":"1","text":"x","timestamp_ms":1,"encrypted":false,"pinned":true}}"#.utf8))
+    #expect(pinned.message?.pinned == true)
+    let unpinned = try JSONDecoder().decode(Event.self, from: Data(#"{"type":"unpinned","thread_id":"7"}"#.utf8))
+    #expect(unpinned.kind == .unpinned && unpinned.threadID == "7")
+}
+
 @Test func unknownEventTypesDoNotFail() throws {
     let event = try JSONDecoder().decode(Event.self, from: Data(#"{"type":"from_the_future"}"#.utf8))
     #expect(event.kind == .unknown)

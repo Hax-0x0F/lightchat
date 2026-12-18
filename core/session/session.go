@@ -86,7 +86,7 @@ func Start(cfg Config, emit func(Event)) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox()}
+	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox(), pins: newPins()}
 	s := &Session{ctx: ctx, cancel: cancel, done: make(chan struct{}), logOut: closer, r: r}
 	var mu sync.Mutex
 	r.emit = func(e Event) {
@@ -157,6 +157,7 @@ type runner struct {
 	cookies *cookies.Cookies
 	emit    func(Event)
 	inbox   *inbox
+	pins    *pins
 
 	mu        sync.Mutex // guards the fields below
 	cli       *messagix.Client
@@ -179,11 +180,13 @@ func (r *runner) run(ctx context.Context) error {
 	r.mu.Unlock()
 	r.emit(Event{Type: EventAccount, Account: &Account{ID: strconv.FormatInt(user.GetFBID(), 10), Name: user.GetName()}})
 	r.log.Debug().Strs("table_fields", tbl.NonNilFields()).Msg("Messages page table")
+	r.logPins(tbl)
+	r.applyPins(tbl)
 	if r.inbox.apply(tbl) {
 		r.emitThreads()
 	}
 	// The messages page carries the latest messages of the first chats.
-	for _, m := range messagesFrom(tbl) {
+	for _, m := range messagesFrom(tbl, r.pins) {
 		r.emit(Event{Type: EventMessage, Message: m})
 	}
 
@@ -192,10 +195,12 @@ func (r *runner) run(ctx context.Context) error {
 		switch evt := raw.(type) {
 		case *table.LSTable:
 			r.log.Debug().Strs("table_fields", evt.NonNilFields()).Msg("Socket table")
+			r.logPins(evt)
+			r.applyPins(evt)
 			if r.inbox.apply(evt) {
 				r.emitThreads()
 			}
-			for _, m := range messagesFrom(evt) {
+			for _, m := range messagesFrom(evt, r.pins) {
 				r.emit(Event{Type: EventMessage, Message: m})
 			}
 		case *messagix.ConnectedEvent, *messagix.ReconnectedEvent:
@@ -386,4 +391,26 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// applyPins records pin changes before the table's messages go out, so they
+// carry the right mark, and reports chats whose pin was removed.
+func (r *runner) applyPins(tbl *table.LSTable) {
+	for _, key := range r.pins.apply(tbl) {
+		r.emit(Event{Type: EventUnpinned, ThreadID: threadIDString(key)})
+	}
+}
+
+// logPins logs pin records and the matching messages' timestamps, never text.
+func (r *runner) logPins(tbl *table.LSTable) {
+	for _, p := range tbl.LSSetPinnedMessage {
+		r.log.Debug().Int64("thread", p.ThreadKey).Str("message", p.MessageId).Int64("pinned_ms", p.PinnedTimestampMs).Msg("Pinned message record")
+	}
+	for _, m := range messagesFrom(tbl, nil) {
+		for _, p := range tbl.LSSetPinnedMessage {
+			if p.MessageId == m.ID {
+				r.log.Debug().Str("message", m.ID).Int64("timestamp_ms", m.Timestamp).Msg("Pinned message arrived as message")
+			}
+		}
+	}
 }

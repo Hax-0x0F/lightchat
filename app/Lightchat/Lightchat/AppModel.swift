@@ -22,6 +22,8 @@ final class AppModel {
     private(set) var accountName: String?
     private(set) var chats: [Chat] = []
     private(set) var messages: [String: [Message]] = [:]
+    /// Each chat's pinned message, shown above its transcript.
+    private(set) var pinned: [String: Message] = [:]
     private(set) var unread: [String: Int] = [:]
     var selection: Chat.ID? {
         didSet { markRead(selection) }
@@ -68,6 +70,7 @@ final class AppModel {
         accountName = nil
         chats = []
         messages = [:]
+        pinned = [:]
         unread = [:]
         selection = nil
         phase = .signedOut
@@ -115,6 +118,8 @@ final class AppModel {
             chats = event.chats
         case .message:
             if let message = event.message { receive(message) }
+        case .unpinned:
+            if let id = event.threadID { pinned[id] = nil }
         case .connected:
             phase = .online
         case .encryptedConnected, .unknown:
@@ -133,6 +138,12 @@ final class AppModel {
     }
 
     private func receive(_ message: Message) {
+        // Meta sends the pinned message with the sync even when it is old; it
+        // goes to the bar, not into the transcript, and never counts as unread.
+        if message.pinned {
+            pinned[message.threadID] = message
+            return
+        }
         var list = messages[message.threadID, default: []]
         guard !list.contains(where: { $0.id == message.id }) else { return }
         list.append(message)
