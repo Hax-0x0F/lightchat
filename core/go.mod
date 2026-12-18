@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/rs/zerolog v1.35.1
-	go.mau.fi/mautrix-meta v0.2612.1-0.20261217213421-3fd0a309bb89
+	go.mau.fi/mautrix-meta v0.2612.0
 	go.mau.fi/whatsmeow v0.0.0-20261216125811-64f1e9c15737
 )
 

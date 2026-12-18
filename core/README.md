@@ -23,5 +23,8 @@ The spike never sends a message and never prints cookies. It logs `messagix` at 
 
 ## Updating messagix
 
-`go.mod` pins mautrix-meta to a commit and copies its `replace` directives
+`go.mod` pins a mautrix-meta release and copies its `replace` directives
 ([finding](../docs/findings/messagix.md#a-module-that-imports-mautrix-meta-must-copy-its-replace-directives)).
+`scripts/update-messagix.sh` moves to the latest release and runs the checks; the daily
+`update-messagix` workflow does the same and opens a pull request
+([ADR 0006](../docs/adr/0006-follow-mautrix-meta-releases-through-pull-requests.md)).

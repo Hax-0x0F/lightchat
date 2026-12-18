@@ -1,0 +1,41 @@
+# Daily: open a pull request when mautrix-meta publishes a new release (ADR 0006).
+# The logic lives in scripts/update-messagix.sh, which also runs locally.
+name: update-messagix
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-messagix
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24-trixie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+      - name: Update
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          scripts/update-messagix.sh --pr

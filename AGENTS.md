@@ -20,7 +20,7 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 core/       Go module over messagix; cmd/spike is the login and receive spike
 spike-login/ Swift helper that logs in through a web view and saves the session cookies
 docs/       roadmap, ADRs, findings
-scripts/    entry points, run locally and by CI; spike.sh builds and runs the spike
+scripts/    entry points, run locally and by CI; spike.sh runs the spike, update-messagix.sh updates messagix
 .baseline/  managed checks (do not edit)
 ```
 
