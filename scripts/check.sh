@@ -64,7 +64,7 @@ swift_tests() {
     scripts/build-core.sh && (cd swift/LightCore && swift test)
 }
 
-# -scheme Lightchat: the project has no shared scheme, Xcode derives it from the target.
+# -scheme Lightchat: the shared scheme in xcshareddata/xcschemes, not an auto-generated one.
 # CODE_SIGNING_ALLOWED=NO: an unsigned build needs no team ID (AGENTS.md, Application).
 app_build() {
     xcodebuild -project app/Lightchat/Lightchat.xcodeproj -scheme Lightchat -configuration Debug \
