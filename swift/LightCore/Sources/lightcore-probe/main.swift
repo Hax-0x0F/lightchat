@@ -46,6 +46,7 @@ for await event in session.events {
     case .message:
         let m = event.message!
         print(t, "message in \(m.encrypted ? "encrypted" : "plain") chat\(m.undecryptable ? ", undecryptable" : "")")
+    case .unpinned: print(t, "unpinned")
     case .connected, .encryptedConnected, .stopped: print(t, event.kind.rawValue)
     case .disconnected, .error: print(t, event.kind.rawValue + ":", event.error ?? "")
     case .unknown: print(t, "unknown event")

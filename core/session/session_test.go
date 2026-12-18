@@ -48,7 +48,7 @@ func TestMessagesFromReadsEveryMessageTable(t *testing.T) {
 		LSDeleteThenInsertMessage: []*table.LSDeleteThenInsertMessage{{MessageId: "a", ThreadKey: 1, Text: "x"}},
 		LSInsertMessage:           []*table.LSInsertMessage{{MessageId: "b", ThreadKey: 1}},
 		LSUpsertMessage:           []*table.LSUpsertMessage{{MessageId: "c", ThreadKey: 1}},
-	})
+	}, nil)
 	if len(got) != 3 || got[0].ID != "a" || got[0].Text != "x" {
 		t.Fatalf("messagesFrom = %+v", got)
 	}
@@ -68,7 +68,7 @@ func TestEventJSONContract(t *testing.T) {
 	in.apply(tbl)
 	got, err := json.Marshal([]Event{
 		{Type: EventThreads, Threads: in.snapshot()},
-		{Type: EventMessage, Message: messagesFrom(tbl)[0]},
+		{Type: EventMessage, Message: messagesFrom(tbl, nil)[0]},
 		{Type: EventStopped},
 	})
 	if err != nil {

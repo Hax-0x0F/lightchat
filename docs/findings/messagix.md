@@ -76,3 +76,16 @@ client lists.
 - Evidence: `lightcore-probe` with `LIGHTCORE_DEBUG=1`, table field names from the debug log and thread
   counts, 2026-12-18.
 - Confidence: confirmed (2026-12-18) for this account; an account with many chats may need paging.
+
+## Pinned messages arrive as one record per pin, and the message arrives as an ordinary one
+
+The first sync of the "Besties" group carried 7 `LSSetPinnedMessage` records for one thread, with
+different `PinnedTimestampMs`. Only the message of the latest pin arrived as an ordinary message, in
+`LSUpsertMessage`, with a send time older than its pin time. Shown by send time it looked like a stray
+newest message. `core/session/pins.go` keeps the latest pin per chat, marks that message `pinned` and
+reports `LSClearPinnedMessages` as an `unpinned` event.
+
+- Evidence: `lightcore-probe` with `LIGHTCORE_DEBUG=1`, pin records and message timestamps (ids and times
+  only), 2026-12-18.
+- Confidence: likely. Whether the older records are still pinned, and what Meta sends after an unpin,
+  are unchecked.

@@ -8,6 +8,7 @@ public struct Event: Decodable, Sendable, Equatable {
         case account
         case threads
         case message
+        case unpinned
         case connected
         case encryptedConnected = "encrypted_connected"
         case disconnected
@@ -21,10 +22,13 @@ public struct Event: Decodable, Sendable, Equatable {
     /// The full chat list; each `.threads` event replaces the previous one.
     public let chats: [Chat]
     public let message: Message?
+    /// The chat an `.unpinned` event is about.
+    public let threadID: String?
     public let error: String?
 
     enum CodingKeys: String, CodingKey {
         case type, account, threads, message, error
+        case threadID = "thread_id"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -33,6 +37,7 @@ public struct Event: Decodable, Sendable, Equatable {
         account = try c.decodeIfPresent(Account.self, forKey: .account)
         chats = try c.decodeIfPresent([Chat].self, forKey: .threads) ?? []
         message = try c.decodeIfPresent(Message.self, forKey: .message)
+        threadID = try c.decodeIfPresent(String.self, forKey: .threadID)
         error = try c.decodeIfPresent(String.self, forKey: .error)
     }
 }
@@ -77,9 +82,11 @@ public struct Message: Decodable, Sendable, Equatable, Identifiable {
     public let timestamp: Date
     public let encrypted: Bool
     public let undecryptable: Bool
+    /// The chat's pinned message; it belongs in the pinned bar, not the transcript.
+    public let pinned: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, text, encrypted, undecryptable
+        case id, text, encrypted, undecryptable, pinned
         case threadID = "thread_id"
         case senderID = "sender_id"
         case timestamp = "timestamp_ms"
@@ -94,6 +101,7 @@ public struct Message: Decodable, Sendable, Equatable, Identifiable {
         timestamp = Date(milliseconds: try c.decode(Int64.self, forKey: .timestamp))
         encrypted = try c.decode(Bool.self, forKey: .encrypted)
         undecryptable = try c.decodeIfPresent(Bool.self, forKey: .undecryptable) ?? false
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     }
 }
 
