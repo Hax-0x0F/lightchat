@@ -10,9 +10,14 @@ struct ChatView: View {
     var body: some View {
         let messages = model.messages[chat.id] ?? []
         let pinned = model.pinned[chat.id]
-        Group {
+        // The pinned bar is part of the layout, not an overlay: the transcript
+        // starts under it, so no bubble scrolls beneath it and shows through.
+        VStack(spacing: 0) {
+            if let pinned {
+                PinnedBar(message: pinned)
+            }
             if messages.isEmpty {
-                ContentUnavailableView("No New Messages", systemImage: "text.bubble",
+                ContentUnavailableView("Earlier Messages Are Not Shown", systemImage: "text.bubble",
                                        description: Text("Messages that arrive while Lightchat runs appear here."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -22,11 +27,6 @@ struct ChatView: View {
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             Composer(chat: chat)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let pinned {
-                PinnedBar(message: pinned)
-            }
         }
         .navigationTitle(chat.displayName)
     }
@@ -89,7 +89,9 @@ struct Composer: View {
     }
 }
 
-/// The chat's pinned message above the transcript, like Messenger's.
+/// The chat's pinned message above the transcript, like Messenger's. Its
+/// background is opaque (HIG, Materials: a bar that has content scrolling under
+/// it may be translucent, one that has none gains nothing from it).
 struct PinnedBar: View {
     let message: Message
 
@@ -105,7 +107,7 @@ struct PinnedBar: View {
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
+        .background(.windowBackground)
         .overlay(alignment: .bottom) { Divider() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Pinned message"))

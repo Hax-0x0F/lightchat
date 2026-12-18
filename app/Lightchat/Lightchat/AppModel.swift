@@ -30,6 +30,8 @@ final class AppModel {
     }
 
     private var session: Session?
+    /// Set by `-signedOut` in Debug builds: a sign-in then goes nowhere and a sign-out keeps the Keychain.
+    private var keychainUntouched = false
     private var eventsTask: Task<Void, Never>?
     private var openWindow: OpenWindowAction?
 
@@ -45,6 +47,12 @@ final class AppModel {
             messages = demo.messages
             pinned = demo.pinned
             unread = demo.unread
+            return
+        }
+        // `-signedOut` starts without a session and never touches the Keychain, so the
+        // sign-in sheet can be checked on a Mac that holds a real session.
+        if CommandLine.arguments.contains("-signedOut") {
+            keychainUntouched = true
             return
         }
         #endif
@@ -75,6 +83,7 @@ final class AppModel {
     // MARK: Session
 
     func signIn(cookies: [String: String]) {
+        guard !keychainUntouched else { return }
         do {
             try SessionStore.save(cookies)
         } catch {
@@ -86,7 +95,7 @@ final class AppModel {
 
     func signOut() {
         stopSession()
-        SessionStore.delete()
+        if !keychainUntouched { SessionStore.delete() }
         accountID = nil
         accountName = nil
         chats = []

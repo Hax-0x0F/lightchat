@@ -18,6 +18,7 @@ struct SignInView: View {
                     Image(systemName: "bubble.left.and.bubble.right.fill")
                         .font(.system(size: 40))
                         .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
                     Text("Messenger, Lightly")
                         .font(.title2.bold())
                     Text("Lightchat shows your Messenger chats. Sign in with your Facebook account to continue; your password goes only to Facebook.")
