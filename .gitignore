@@ -10,3 +10,5 @@ __pycache__/
 /swift/LightCore/Frameworks/
 /swift/LightCore/.build/
 xcuserdata/
+# Local signing team (app/Lightchat/Config/Signing.xcconfig)
+Signing.local.xcconfig
