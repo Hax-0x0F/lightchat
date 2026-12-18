@@ -10,7 +10,7 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 - Start at [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Findings: [docs/findings/](docs/findings/).
 - Tracker: GitHub issues of `Hax-0x0F/lightchat` (`gh issue list`).
 - herdr prefix: `ligh-`
-- Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: `go vet ./... && go test ./...` in `core/`; `scripts/build-core.sh`, then `swift test` in `swift/LightCore/`.
+- Checks: `scripts/check.sh` (`--fast` for the quick steps): gofmt, go vet, go test, Swift tests and an unsigned app build; Swift and Xcode steps run on macOS only. Narrow tests: `go vet ./... && go test ./...` in `core/`; `scripts/build-core.sh`, then `swift test` in `swift/LightCore/`.
 - User-facing strings: EN and PL.
 - Platform: macOS 27 and later only.
 - Application ID: `LIGHTCHAT_APP_ID` in the project-level build settings of `app/Lightchat/Lightchat.xcodeproj/project.xcproj`; targets derive their bundle IDs from it.

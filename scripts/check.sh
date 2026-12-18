@@ -53,9 +53,35 @@ if [ -n "${CHECK_COMMITS:-}" ]; then
 fi
 step "Shell" fast shell_scripts
 
-# Project checks below: formatters and linters as fast, builds and full test suites as full.
-# step "Format" fast <command>
-# step "Tests" full <command>
+# Project checks: formatters and linters as fast, builds and full test suites as full.
+
+go_format() {
+    unformatted=$(cd core && gofmt -l .)
+    [ -z "$unformatted" ] || { echo "gofmt: these files need formatting:"; echo "$unformatted"; return 1; }
+}
+
+swift_tests() {
+    scripts/build-core.sh && (cd swift/LightCore && swift test)
+}
+
+# -scheme Lightchat: the project has no shared scheme, Xcode derives it from the target.
+# CODE_SIGNING_ALLOWED=NO: an unsigned build needs no team ID (AGENTS.md, Application).
+app_build() {
+    xcodebuild -project app/Lightchat/Lightchat.xcodeproj -scheme Lightchat -configuration Debug \
+        -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+}
+
+step "Go format" fast go_format
+step "Go vet" fast sh -c 'cd core && go vet ./...'
+step "Go tests" full sh -c 'cd core && go test ./...'
+# Swift and Xcode need macOS 27 and the Xcode toolchain: the library is built for darwin/arm64
+# (scripts/build-core.sh) and the app is a macOS app. CI runs on Linux, so these steps run on macOS only.
+if [ "$(uname -s)" = Darwin ]; then
+    step "Swift tests" full swift_tests
+    step "App build" full app_build
+elif [ "$fast" = 0 ]; then
+    echo "skip  Swift tests, App build: they need macOS and Xcode (this host: $(uname -s))"
+fi
 # step "Skips" full python3 -I .baseline/check_repo.py --skips "$log"   # config.skips in .baseline.json
 
 rm -f "$out"
