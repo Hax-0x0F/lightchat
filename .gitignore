@@ -1,0 +1,8 @@
+# Private notes between sessions (AGENTS.md, Handoff)
+/handoff/
+# Local data: runs, screenshots, problem reports
+/work/
+# Personal Claude Code settings
+.claude/settings.local.json
+.DS_Store
+__pycache__/

@@ -1,0 +1,39 @@
+# Thin wrapper: scripts/check.sh holds every check, so moving between Gitea and
+# GitHub only replaces this file.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24-trixie
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Pull requests: check the branch itself, not the merge preview.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 shellcheck
+      - name: Check
+        env:
+          CHECK_COMMITS: ${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || '' }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          scripts/check.sh
