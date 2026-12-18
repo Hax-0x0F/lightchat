@@ -172,6 +172,10 @@ func (r *runner) run(ctx context.Context) error {
 	if r.inbox.apply(tbl) {
 		r.emitThreads()
 	}
+	// The messages page carries the latest messages of the first chats.
+	for _, m := range messagesFrom(tbl) {
+		r.emit(Event{Type: EventMessage, Message: m})
+	}
 
 	connected := make(chan struct{}, 1)
 	cli.SetEventHandler(func(_ context.Context, raw any) {
