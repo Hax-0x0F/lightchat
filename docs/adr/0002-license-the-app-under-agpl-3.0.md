@@ -1,6 +1,6 @@
 # 0002: License the app under AGPL-3.0
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-18
 
 ## Context

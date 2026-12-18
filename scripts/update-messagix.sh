@@ -3,8 +3,8 @@
 #
 #   scripts/update-messagix.sh            update the working tree and run the core checks
 #   scripts/update-messagix.sh --pr       the same, then commit to a branch, push it and open a
-#                                         Gitea pull request (CI; needs GITEA_TOKEN,
-#                                         GITHUB_SERVER_URL and GITHUB_REPOSITORY)
+#                                         GitHub pull request (CI; needs GITHUB_TOKEN,
+#                                         GITHUB_API_URL and GITHUB_REPOSITORY)
 #
 # Exits 0 without changes when core/ already uses the latest release, or when the branch for
 # that release already exists on origin. A failing check still opens the pull request, marked
@@ -100,7 +100,7 @@ import json, sys
 print(json.dumps({"title": sys.argv[1], "head": sys.argv[2], "base": "main", "body": open(sys.argv[3]).read()}))' \
 	"$title" "$branch" "$work/body.md" >"$work/pr.json"
 curl --fail-with-body --silent --show-error \
-	-H "Authorization: token $GITEA_TOKEN" -H "Content-Type: application/json" \
+	-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
 	--data @"$work/pr.json" \
-	"$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/pulls" >/dev/null
+	"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls" >/dev/null
 echo "Opened pull request for $branch"

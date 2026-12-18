@@ -8,7 +8,7 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 
 - Guiding principle: a small, steady memory footprint wins over feature parity with the web client; within that, the app looks and behaves like a native Mac app ([ADR 0003](docs/adr/0003-scope-of-the-first-version.md)).
 - Start at [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Findings: [docs/findings/](docs/findings/).
-- Tracker: Gitea issues of `haxtistic/lightchat` (`tea issues ls`).
+- Tracker: GitHub issues of `Hax-0x0F/lightchat` (`gh issue list`).
 - herdr prefix: `ligh-`
 - Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: `go vet ./... && go test ./...` in `core/`; `scripts/build-core.sh`, then `swift test` in `swift/LightCore/`.
 - User-facing strings: EN and PL.
@@ -108,9 +108,10 @@ Look a term up with `python3 -I .baseline/check_repo.py --term <word>`.
 - An interface milestone is done only after the `apple-ui-check` skill, journeys from zero and design review included, ran on it. A brief for interface work names the journeys it touches. A check not run is reported as skipped, never as passed.
 - The team ID stays in an ignored local xcconfig; `-allowProvisioningUpdates` and device registration wait for the user's OK.
 
-### Hosting: private Gitea repository
+### Hosting: GitHub repository
 
-- Git, CI and releases are on Gitea (`tea`). CI runs `scripts/check.sh` from `.gitea/workflows/`.
+- Git, CI and releases are on GitHub (`gh`). CI runs `scripts/check.sh` from `.github/workflows/`.
+- The repo may become public: no private hosts, addresses, paths, names or emails. `.baseline/check_repo.py` checks this.
 
 ### Tracker: issues
 

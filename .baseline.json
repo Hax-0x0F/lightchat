@@ -3,10 +3,10 @@
     "core": 7,
     "app": 3,
     "apple": 6,
-    "host-gitea": 1,
+    "host-github": 1,
     "tracker-issues": 1
   },
-  "host": "gitea",
+  "host": "github",
   "tracker": "issues",
   "release": "424f0f0",
   "applied": "2026-12-18",
@@ -28,7 +28,7 @@
     ]
   },
   "config": {
-    "neutral": "private"
+    "neutral": "public"
   },
   "managed": {
     ".baseline/README.md": "5fea37d4dff7480bf94c2182bc9bc37433433254995149377e83089870321579",
@@ -56,6 +56,6 @@
     ".githooks/commit-msg": "a55fab90276edc0c2deaedb8cb3c6204284a62a12062d3cc6937e875f594aea4",
     ".githooks/pre-commit": "add02c15f4f27011ae6c6810c3f8271c404355f19eb6571fe32b75ab233af492",
     ".pi/extensions/baseline/index.ts": "b353bf3ce413a04d264b297d927a6d8d4b71106b940813feac1f7ce8b0ee4b3d",
-    "AGENTS.md#block": "ccd563e08834944092561bdbc33d87d22c0ff406d588f60fb3faf0fc11df9dd9"
+    "AGENTS.md#block": "a35968881fc4f01b5fceb34ece4fd56a0b1a9c0e7e21bb89ff094425bc7014b1"
   }
 }

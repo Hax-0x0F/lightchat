@@ -35,7 +35,9 @@ jobs:
           apt-get install -y --no-install-recommends python3
       - name: Update
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          # A pull request opened with this token does not start the check workflow:
+          # GitHub blocks runs triggered by GITHUB_TOKEN. Run check from the PR page.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config --global --add safe.directory "$PWD"
           scripts/update-messagix.sh --pr

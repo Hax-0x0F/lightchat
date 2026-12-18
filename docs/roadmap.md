@@ -1,6 +1,6 @@
 # Roadmap
 
-Direction only. Work items and their state live in the tracker (Gitea issues).
+Direction only. Work items and their state live in the tracker (GitHub issues).
 
 Last reviewed: 2026-12-18
 

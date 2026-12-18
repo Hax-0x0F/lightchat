@@ -12,7 +12,7 @@ directives. The user chose releases and review on 2026-12-18.
 
 ## Decision
 
-`core/go.mod` pins a mautrix-meta release. A daily Gitea Actions job runs `scripts/update-messagix.sh
+`core/go.mod` pins a mautrix-meta release. A daily GitHub Actions job runs `scripts/update-messagix.sh
 --pr`: when a newer release exists it updates `go.mod`, copies the `replace` directives, runs `go vet`,
 `go test` and `go build`, and opens a pull request that lists the upstream commits touching
 `pkg/messagix`. A failing check still opens the pull request, marked as failing. The user merges.
