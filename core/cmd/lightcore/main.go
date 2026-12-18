@@ -1,10 +1,15 @@
 // Command lightcore is built with -buildmode=c-archive into the library the
-// Swift app links (ADR 0001). Its C API is four functions; everything else
+// Swift app links (ADR 0001). Its C API is a few functions; everything else
 // travels as JSON:
 //
 //	int64_t lc_start(const char *config_json, lc_event_cb cb, void *ctx, char **error_out);
+//	char   *lc_send(int64_t handle, const char *thread_id, const char *text, char **error_out);
 //	void    lc_stop(int64_t handle);
 //	void    lc_free(char *s);
+//
+// lc_send blocks until Meta confirms the message, so call it off the main
+// thread. It returns the sent message as JSON (session.Message) that lc_free
+// releases, or NULL with a message in *error_out that lc_free releases too.
 //
 // cb is called from Go threads with one JSON-encoded session.Event at a time;
 // the string is valid only during the call. After lc_stop returns, cb is not
@@ -24,6 +29,7 @@ static inline void lc_call(lc_event_cb cb, void *ctx, const char *event_json) {
 import "C"
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"sync/atomic"
@@ -67,6 +73,29 @@ func lc_start(configJSON *C.char, cb C.lc_event_cb, ctx unsafe.Pointer, errorOut
 	id := nextID.Add(1)
 	sessions.Store(id, s)
 	return C.int64_t(id)
+}
+
+//export lc_send
+func lc_send(handle C.int64_t, threadID, text *C.char, errorOut **C.char) *C.char {
+	fail := func(msg string) *C.char {
+		if errorOut != nil {
+			*errorOut = C.CString(msg)
+		}
+		return nil
+	}
+	v, ok := sessions.Load(int64(handle))
+	if !ok {
+		return fail("lc_send: no such session")
+	}
+	msg, err := v.(*session.Session).Send(context.Background(), C.GoString(threadID), C.GoString(text))
+	if err != nil {
+		return fail(err.Error())
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return fail("lc_send: encode message: " + err.Error())
+	}
+	return C.CString(string(data))
 }
 
 //export lc_stop

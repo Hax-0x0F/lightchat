@@ -39,6 +39,10 @@ const sendTimeout = 45 * time.Second
 // Plain chats go through a messagix socket task, encrypted ones through the
 // encryption client, as mautrix-meta's HandleMatrixMessage does.
 func (s *Session) Send(ctx context.Context, threadID, text string) (*Message, error) {
+	// A stopping session ends the send too.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.ctx, cancel)()
 	return s.r.send(ctx, threadID, text)
 }
 
