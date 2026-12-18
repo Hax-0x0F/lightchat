@@ -18,10 +18,10 @@ and the Swift bridge holds about 20 MB ([findings](findings/baseline-memory.md))
 Each release is a GitHub milestone.
 1. v0.1, daily driver for text: sending, the pinned message, Polish strings, stable signing, real CI,
    and a visual pass that makes the window look like a Mac app.
-2. v0.2, history: restore encrypted history with the PIN, keep it in a local encrypted database
-   ([ADR 0004](adr/0004-keep-history-in-a-local-encrypted-database.md)), scroll back.
-3. v0.3, lives in the background: closing the window keeps the app running, Dock badge, notifications
-   with quick reply, typing indicators and read receipts, a check of the memory budget.
+2. v0.2, daily minimum: encrypted history from the PIN, kept on disk ([ADR 0004](adr/0004-keep-history-in-a-local-encrypted-database.md)),
+   notifications, read state sent to Meta, a session that survives sleep and network changes.
+3. v0.3, lives in the background: quick reply from a notification, typing indicators, a switch for read
+   receipts, a check of the memory budget.
 4. v0.4, rich messages: photos and videos, reactions, replies, voice playback, stickers and GIFs.
 5. v0.5, the rest of the first version: search, editing and unsending. 1.0 follows when the scope of
    [ADR 0003](adr/0003-scope-of-the-first-version.md) is done.
