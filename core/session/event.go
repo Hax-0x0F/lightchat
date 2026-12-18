@@ -15,6 +15,7 @@ const (
 	EventThreads            EventType = "threads"
 	EventMessage            EventType = "message"
 	EventUnpinned           EventType = "unpinned"
+	EventHistory            EventType = "history"
 	EventConnected          EventType = "connected"
 	EventEncryptedConnected EventType = "encrypted_connected"
 	EventDisconnected       EventType = "disconnected"
@@ -30,7 +31,10 @@ type Event struct {
 	Message *Message  `json:"message,omitempty"`
 	// ThreadID names the chat an EventUnpinned is about.
 	ThreadID string `json:"thread_id,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// History is where restoring encrypted history stands, for EventHistory.
+	History *History `json:"history,omitempty"`
+	// Error is the reason of an EventError, or of an EventHistory that failed.
+	Error string `json:"error,omitempty"`
 }
 
 // Account is the logged-in user.
@@ -106,6 +110,9 @@ type Message struct {
 	// Pinned marks the message the chat has pinned. Meta delivers it in the
 	// sync even when it is old, so it does not belong in the transcript.
 	Pinned bool `json:"pinned,omitempty"`
+	// History marks a message restored from the encrypted backup with the
+	// history PIN: old, already read, and not a reason to notify.
+	History bool `json:"history,omitempty"`
 
 	// previewKind is what the message shows as in the chat list; empty for
 	// messages that do not replace the preview, such as reactions and edits.

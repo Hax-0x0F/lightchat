@@ -10,15 +10,28 @@ public struct SessionConfiguration: Encodable, Sendable {
     public var encryptedChats: Bool
     public var logFile: URL?
     public var debugLogging: Bool
+    /// Whether core may register a new encryption device when
+    /// `dataDirectory` holds none. Checks against a real account turn it off.
+    public var allowsNewDevice: Bool
+    /// Where the history device's keys are kept, one item per account
+    /// (`c_user`). Not sent to core as such: `Session` reads the item and saves
+    /// what core hands back.
+    public var historyDeviceKeychain: HistoryDeviceKeychain
 
     public init(cookies: [String: String], dataDirectory: URL? = nil, encryptedChats: Bool = true,
-                logFile: URL? = nil, debugLogging: Bool = false) {
+                logFile: URL? = nil, debugLogging: Bool = false, allowsNewDevice: Bool = true,
+                historyDeviceKeychain: HistoryDeviceKeychain = .standard) {
         self.cookies = cookies
         self.dataDirectory = dataDirectory
         self.encryptedChats = encryptedChats
         self.logFile = logFile
         self.debugLogging = debugLogging
+        self.allowsNewDevice = allowsNewDevice
+        self.historyDeviceKeychain = historyDeviceKeychain
     }
+
+    /// The account the history device item belongs to.
+    var historyDeviceAccount: String { cookies["c_user"] ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case cookies
@@ -26,6 +39,7 @@ public struct SessionConfiguration: Encodable, Sendable {
         case encryptedChats = "e2ee"
         case logFile = "log_path"
         case debugLogging = "debug"
+        case noNewDevice = "no_new_device"
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -35,6 +49,38 @@ public struct SessionConfiguration: Encodable, Sendable {
         try c.encode(encryptedChats, forKey: .encryptedChats)
         try c.encodeIfPresent(logFile?.path, forKey: .logFile)
         try c.encode(debugLogging, forKey: .debugLogging)
+        if !allowsNewDevice { try c.encode(true, forKey: .noNewDevice) }
+    }
+}
+
+/// What `lc_start` gets: the configuration and the stored history device, read
+/// from the Keychain only when encrypted chats are on. A read that fails is
+/// passed on as text, so core refuses to add a second history device.
+struct StartConfiguration: Encodable {
+    let configuration: SessionConfiguration
+    var historyDevice: Data?
+    var historyDeviceError: String?
+
+    init(_ configuration: SessionConfiguration) {
+        self.configuration = configuration
+        guard configuration.encryptedChats else { return }
+        do {
+            historyDevice = try configuration.historyDeviceKeychain.load(account: configuration.historyDeviceAccount)
+        } catch {
+            historyDeviceError = error.description
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case historyDevice = "history_device"
+        case historyDeviceError = "history_device_error"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try configuration.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(historyDevice, forKey: .historyDevice) // base64, as Go decodes []byte
+        try c.encodeIfPresent(historyDeviceError, forKey: .historyDeviceError)
     }
 }
 
@@ -52,6 +98,31 @@ public struct SendError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Why restoring encrypted history did not start. Once it starts, the
+/// outcome, a wrong PIN included, arrives as an event with `history` set.
+public enum RestoreHistoryError: Error, Equatable, CustomStringConvertible {
+    /// The history PIN is six digits; nothing was sent to Meta.
+    case invalidPIN
+    /// Encrypted chats are not connected yet, or are turned off.
+    case noEncryptionDevice
+    /// A restore is already running.
+    case busy
+    /// This Mac already has a history device; core restores on each start.
+    case alreadyRestored
+    /// Core's text, in English, for the log.
+    case failed(String)
+
+    public var description: String {
+        switch self {
+        case .invalidPIN: "invalid history PIN"
+        case .noEncryptionDevice: "no encryption device"
+        case .busy: "already restoring"
+        case .alreadyRestored: "already restored"
+        case .failed(let message): message
+        }
+    }
+}
+
 /// One running Messenger account. Events arrive on `events` until `.stopped`,
 /// which is always the last one; then the stream finishes.
 public final class Session: Sendable {
@@ -62,11 +133,14 @@ public final class Session: Sendable {
 
     public init(configuration: SessionConfiguration) throws {
         let (stream, continuation) = AsyncStream<Event>.makeStream(bufferingPolicy: .unbounded)
-        let sink = Unmanaged.passRetained(EventSink(continuation: continuation))
-        let json = String(decoding: try JSONEncoder().encode(configuration), as: UTF8.self)
+        let sink = Unmanaged.passRetained(EventSink(
+            continuation: continuation,
+            keychain: configuration.historyDeviceKeychain,
+            account: configuration.historyDeviceAccount))
+        let json = String(decoding: try JSONEncoder().encode(StartConfiguration(configuration)), as: UTF8.self)
         var errorOut: UnsafeMutablePointer<CChar>?
         let handle = json.withCString { config in
-            lc_start(UnsafeMutablePointer(mutating: config), eventCallback, sink.toOpaque(), &errorOut)
+            lc_start(UnsafeMutablePointer(mutating: config), eventCallback, storeCallback, sink.toOpaque(), &errorOut)
         }
         guard handle != 0 else {
             let message = errorOut.map { String(cString: $0) } ?? "lightcore did not start"
@@ -105,6 +179,29 @@ public final class Session: Sendable {
         return try JSONDecoder().decode(Message.self, from: Data(String(cString: result).utf8))
     }
 
+    /// Starts restoring encrypted history with the history PIN and returns at
+    /// once. Progress and the outcome arrive on `events` with `history` set, and
+    /// restored messages as `.message` with `history` set. Core sends the PIN
+    /// to Meta once and never keeps or logs it.
+    public func restoreHistory(pin: String) throws(RestoreHistoryError) {
+        try Session.restoreHistory(pin: pin, handle: handle)
+    }
+
+    static func restoreHistory(pin: String, handle: Int64) throws(RestoreHistoryError) {
+        var errorOut: UnsafeMutablePointer<CChar>?
+        let result = pin.withCString { lc_restore_history(handle, UnsafeMutablePointer(mutating: $0), &errorOut) }
+        let message = errorOut.map { String(cString: $0) } ?? "lightcore did not restore history"
+        if let errorOut { lc_free(errorOut) }
+        switch Int(result) {
+        case LC_HISTORY_STARTED: return
+        case LC_HISTORY_INVALID_PIN: throw .invalidPIN
+        case LC_HISTORY_NO_DEVICE: throw .noEncryptionDevice
+        case LC_HISTORY_BUSY: throw .busy
+        case LC_HISTORY_RESTORED: throw .alreadyRestored
+        default: throw .failed(message)
+        }
+    }
+
     /// Disconnects and waits until the last event was delivered. Safe to call twice.
     public func stop() {
         let first = stopped.withLock { done in
@@ -120,12 +217,32 @@ public final class Session: Sendable {
     }
 }
 
-/// Receives events from Go threads. The continuation is thread-safe.
+/// Receives events and history device items from Go threads. The
+/// continuation and the Keychain are thread-safe.
 final class EventSink: Sendable {
     let continuation: AsyncStream<Event>.Continuation
+    let keychain: HistoryDeviceKeychain
+    let account: String
 
-    init(continuation: AsyncStream<Event>.Continuation) {
+    init(continuation: AsyncStream<Event>.Continuation, keychain: HistoryDeviceKeychain, account: String) {
         self.continuation = continuation
+        self.keychain = keychain
+        self.account = account
+    }
+
+    /// Saves the history device item core handed over, or deletes it for nil.
+    /// Returns 0 on success, else the Keychain status, which core reports.
+    func store(_ item: Data?) -> Int32 {
+        do {
+            if let item {
+                try keychain.save(item, account: account)
+            } else {
+                try keychain.delete(account: account)
+            }
+            return 0
+        } catch {
+            return error.status == 0 ? -1 : error.status
+        }
     }
 
     func receive(_ json: String) {
@@ -138,4 +255,13 @@ final class EventSink: Sendable {
 private let eventCallback: lc_event_cb = { context, json in
     guard let context, let json else { return }
     Unmanaged<EventSink>.fromOpaque(context).takeUnretainedValue().receive(String(cString: json))
+}
+
+/// Core's bytes are wrapped without a copy: they are valid during the call,
+/// which is as long as the Keychain needs them, and core clears them after.
+let storeCallback: lc_store_cb = { context, bytes, count in
+    guard let context else { return -1 }
+    let sink = Unmanaged<EventSink>.fromOpaque(context).takeUnretainedValue()
+    guard let bytes else { return sink.store(nil) }
+    return sink.store(Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none))
 }

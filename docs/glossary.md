@@ -60,3 +60,26 @@ For example (examples in code blocks are not rules):
 - **Is:** the one- or two-line summary of a chat's last message in the chat list: its text, or a kind such as
   attachment, and its sender.
 - **Is not:** Meta's snippet, which is one source of a preview.
+
+### History PIN
+
+- **Status:** decided (2026-12-18): docs and code say history PIN; the interface says Encrypted chats PIN.
+- **Interface:** Encrypted chats PIN
+- **PL:** PIN czatów szyfrowanych
+- **Is:** the six-digit PIN the account owner set in Messenger to protect the end-to-end encrypted backup.
+  Entering it once lets Lightchat read encrypted messages sent before its encryption device existed.
+- **Is not:** the Facebook password, or a recovery code, which unlocks the same backup without the PIN.
+- **Avoid:** passcode
+
+### Encryption device
+
+- **Status:** in use
+- **Is:** the end-to-end encryption device Lightchat registers on the account; its keys are in `e2ee.db`.
+- **Is not:** a history device, or the Mac itself.
+
+### History device
+
+- **Status:** not shown
+- **Is:** the entry Lightchat adds to the account's encrypted backup after the history PIN is accepted; its keys
+  are in the Keychain and let core read the encrypted message archive.
+- **Is not:** an encryption device: it sends and receives nothing.

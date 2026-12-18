@@ -77,3 +77,108 @@ let contractJSON = #"""
         _ = try Session.send("hi", to: "1", handle: 0)
     }
 }
+
+// The same text as TestHistoryEventJSONContract in core/session/session_test.go.
+let historyContractJSON = #"""
+[{"type":"history","history":{"state":"needs_pin"}},{"type":"history","history":{"state":"wrong_pin","attempts_remaining":2},"error":"Messenger recovery failed: invalid (2 attempts remaining)"},{"type":"history","history":{"state":"restored","chats":3,"messages":120}},{"type":"message","message":{"id":"7","thread_id":"555","sender_id":"1","text":"old","timestamp_ms":1766052466000,"encrypted":true,"history":true}}]
+"""#
+
+@Test func decodesTheHistoryEventContract() throws {
+    let events = try JSONDecoder().decode([Event].self, from: Data(historyContractJSON.utf8))
+    // A history event is `.unknown` until the app handles it; see Event.Kind.
+    #expect(events.map(\.kind) == [.unknown, .unknown, .unknown, .message])
+    #expect(events[0].history?.state == .needsPIN)
+    #expect(events[0].history?.attemptsRemaining == nil)
+    #expect(events[1].history?.state == .wrongPIN)
+    #expect(events[1].history?.attemptsRemaining == 2)
+    #expect(events[1].error?.isEmpty == false)
+    #expect(events[2].history?.state == .restored)
+    #expect(events[2].history?.chats == 3)
+    #expect(events[2].history?.messages == 120)
+    let message = try #require(events[3].message)
+    #expect(message.history && message.encrypted)
+}
+
+@Test func decodesHistoryStatesFromTheFutureAndPlainMessages() throws {
+    let event = try JSONDecoder().decode(Event.self, from: Data(#"{"type":"history","history":{"state":"from_the_future"}}"#.utf8))
+    #expect(event.history?.state == .unknown)
+    let live = try JSONDecoder().decode(Event.self, from: Data(
+        #"{"type":"message","message":{"id":"m","thread_id":"7","sender_id":"1","text":"x","timestamp_ms":1,"encrypted":true}}"#.utf8))
+    #expect(live.message?.history == false)
+}
+
+// Core answers a restore for a session that does not exist with an error,
+// which has to come back as a RestoreHistoryError across the C boundary.
+@Test func restoreHistoryReportsCoreErrorsThroughTheCBoundary() {
+    #expect(throws: RestoreHistoryError.failed("lc_restore_history: no such session")) {
+        try Session.restoreHistory(pin: "246810", handle: 0)
+    }
+}
+
+@Test func configurationAsksCoreNotToRegisterADeviceOnlyWhenTold() throws {
+    func json(_ c: SessionConfiguration) throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
+    }
+    #expect(try json(SessionConfiguration(cookies: [:]))["no_new_device"] == nil)
+    #expect(try json(SessionConfiguration(cookies: [:], allowsNewDevice: false))["no_new_device"] as? Bool == true)
+}
+
+// Keychain tests use a service of their own, made unique per test, and delete
+// their item; they never read or write the app's or the probe's item.
+func testKeychain() -> HistoryDeviceKeychain {
+    HistoryDeviceKeychain(service: "lightcore-tests.history-device." + UUID().uuidString)
+}
+
+@Test func historyDeviceKeychainSavesLoadsAndDeletesOneItemPerAccount() throws {
+    let keychain = testKeychain()
+    defer {
+        try? keychain.delete(account: "1")
+        try? keychain.delete(account: "2")
+    }
+    #expect(try keychain.load(account: "1") == nil)
+    try keychain.save(Data("first".utf8), account: "1")
+    try keychain.save(Data("second".utf8), account: "1")
+    try keychain.save(Data("other".utf8), account: "2")
+    #expect(try keychain.load(account: "1") == Data("second".utf8))
+    #expect(try keychain.load(account: "2") == Data("other".utf8))
+    try keychain.delete(account: "1")
+    #expect(try keychain.load(account: "1") == nil)
+    #expect(try keychain.load(account: "2") == Data("other".utf8))
+    try keychain.delete(account: "1") // a missing item is not an error
+}
+
+// Calls the C callback core uses, with bytes the way core passes them.
+@Test func theStoreCallbackSavesAndDeletesCoreItems() throws {
+    let keychain = testKeychain()
+    defer { try? keychain.delete(account: "1") }
+    let (_, continuation) = AsyncStream<Event>.makeStream()
+    let sink = Unmanaged.passRetained(EventSink(continuation: continuation, keychain: keychain, account: "1"))
+    defer { sink.release() }
+    let item: [UInt8] = Array(#"{"identity":"AA==","device":{"id":"d"}}"#.utf8)
+    #expect(item.withUnsafeBytes { storeCallback(sink.toOpaque(), $0.baseAddress, $0.count) } == 0)
+    #expect(try keychain.load(account: "1") == Data(item))
+    #expect(storeCallback(sink.toOpaque(), nil, 0) == 0)
+    #expect(try keychain.load(account: "1") == nil)
+}
+
+@Test func theStartConfigurationCarriesTheStoredItemOnlyForEncryptedChats() throws {
+    let keychain = testKeychain()
+    defer { try? keychain.delete(account: "7") }
+    func json(_ c: StartConfiguration) throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
+    }
+    let cookies = ["c_user": "7"]
+    var start = try json(StartConfiguration(SessionConfiguration(cookies: cookies, historyDeviceKeychain: keychain)))
+    #expect(start["history_device"] == nil && start["history_device_error"] == nil)
+    #expect((start["cookies"] as? [String: String]) == cookies)
+
+    try keychain.save(Data("item".utf8), account: "7")
+    start = try json(StartConfiguration(SessionConfiguration(cookies: cookies, historyDeviceKeychain: keychain)))
+    #expect(start["history_device"] as? String == Data("item".utf8).base64EncodedString())
+    start = try json(StartConfiguration(SessionConfiguration(cookies: cookies, encryptedChats: false, historyDeviceKeychain: keychain)))
+    #expect(start["history_device"] == nil)
+
+    var unreadable = StartConfiguration(SessionConfiguration(cookies: cookies, encryptedChats: false))
+    unreadable.historyDeviceError = "User interaction is not allowed."
+    #expect(try json(unreadable)["history_device_error"] as? String == "User interaction is not allowed.")
+}
