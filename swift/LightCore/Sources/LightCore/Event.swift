@@ -18,7 +18,8 @@ public struct Event: Decodable, Sendable, Equatable {
 
     public let kind: Kind
     public let account: Account?
-    public let threads: [Thread]
+    /// The full chat list; each `.threads` event replaces the previous one.
+    public let chats: [Chat]
     public let message: Message?
     public let error: String?
 
@@ -30,7 +31,7 @@ public struct Event: Decodable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = Kind(rawValue: try c.decode(String.self, forKey: .type)) ?? .unknown
         account = try c.decodeIfPresent(Account.self, forKey: .account)
-        threads = try c.decodeIfPresent([Thread].self, forKey: .threads) ?? []
+        chats = try c.decodeIfPresent([Chat].self, forKey: .threads) ?? []
         message = try c.decodeIfPresent(Message.self, forKey: .message)
         error = try c.decodeIfPresent(String.self, forKey: .error)
     }
@@ -41,7 +42,8 @@ public struct Account: Decodable, Sendable, Equatable {
     public let name: String
 }
 
-public struct Thread: Decodable, Sendable, Equatable, Identifiable {
+/// A chat in the chat list; core calls it a thread (`core/session/event.go`).
+public struct Chat: Decodable, Sendable, Equatable, Identifiable {
     public enum Kind: String, Decodable, Sendable {
         case direct, group, other
     }

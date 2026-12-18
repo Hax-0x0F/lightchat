@@ -1,0 +1,38 @@
+import AppKit
+import SwiftUI
+
+@main
+struct LightchatApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        Window("Lightchat", id: AppModel.mainWindowID) {
+            MainView()
+                .environment(model)
+                .frame(minWidth: 640, minHeight: 420)
+                .onAppear { appDelegate.model = model }
+        }
+        .defaultSize(width: 960, height: 640)
+
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
+    }
+}
+
+/// Keeps Lightchat running when its window closes (ADR 0003), and brings the
+/// window back when the Dock icon is clicked.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var model: AppModel?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { model?.showMainWindow() }
+        return true
+    }
+}

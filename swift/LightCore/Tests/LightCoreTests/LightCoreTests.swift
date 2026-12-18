@@ -10,7 +10,7 @@ let contractJSON = #"""
 @Test func decodesTheCoreEventContract() throws {
     let events = try JSONDecoder().decode([Event].self, from: Data(contractJSON.utf8))
     #expect(events.map(\.kind) == [.threads, .message, .stopped])
-    let thread = try #require(events[0].threads.first)
+    let thread = try #require(events[0].chats.first)
     #expect(thread.id == "1000000000000003")
     #expect(thread.kind == .group)
     #expect(thread.lastActivity == Date(timeIntervalSince1970: 1_766_052_465))

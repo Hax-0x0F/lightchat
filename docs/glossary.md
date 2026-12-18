@@ -31,3 +31,18 @@ For example (examples in code blocks are not rules):
 ```
 
 ## Terms
+
+### Chat
+
+- **Status:** in use
+- **Is:** one conversation in the chat list, direct or group, plain or end-to-end encrypted.
+- **Is not:** a thread in the code of `core/`, which follows Meta's name for the same thing.
+- **Avoid:** conversation
+- **PL:** czat
+
+### Sign in
+
+- **Status:** in use
+- **Is:** logging in to Facebook through the sign-in sheet, which gives Lightchat a session.
+- **Is not:** Meta's login flow in `messagix`, which the docs call login.
+- **PL:** zaloguj się
