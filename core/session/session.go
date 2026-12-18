@@ -22,6 +22,7 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"go.mau.fi/whatsmeow/util/keys"
 	waLog "go.mau.fi/whatsmeow/util/log"
 
 	_ "github.com/mattn/go-sqlite3" // device store for end-to-end encryption
@@ -45,6 +46,12 @@ type Config struct {
 	// ThreadPages is how many older pages of threads to fetch per sync group
 	// after connecting; 0 means DefaultThreadPages, -1 none.
 	ThreadPages int `json:"thread_pages,omitempty"`
+	// HistoryPages is how many pages of HistoryPageSize messages to restore
+	// per encrypted chat; 0 means DefaultHistoryPages, -1 none.
+	HistoryPages int `json:"history_pages,omitempty"`
+	// NoNewDevice refuses to register an encryption device when DataDir holds
+	// none, so a check can only use the device registered earlier.
+	NoNewDevice bool `json:"no_new_device,omitempty"`
 }
 
 // DefaultThreadPages fetches older threads in a few pages, like mautrix-meta's
@@ -87,7 +94,7 @@ func Start(cfg Config, emit func(Event)) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox(), pins: newPins()}
+	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox(), pins: newPins(), threadsLoaded: make(chan struct{})}
 	s := &Session{ctx: ctx, cancel: cancel, done: make(chan struct{}), logOut: closer, r: r}
 	var mu sync.Mutex
 	r.emit = func(e Event) {
@@ -159,12 +166,18 @@ type runner struct {
 	emit    func(Event)
 	inbox   *inbox
 	pins    *pins
+	// threadsLoaded closes when the older threads have been fetched.
+	threadsLoaded chan struct{}
 
 	mu        sync.Mutex // guards the fields below
 	cli       *messagix.Client
 	e2ee      *whatsmeow.Client
 	accountID string
+	fbid      int64
 	fetching  map[string]bool // encrypted groups whose participants were asked for
+	archive   historyArchive  // set once the encryption device is known
+	identity  *keys.KeyPair   // the encryption device's identity key
+	history   historyRestore
 }
 
 func (r *runner) emitThreads() {
@@ -209,7 +222,7 @@ func (r *runner) run(ctx context.Context) error {
 		return fmt.Errorf("load messages page: %w", err)
 	}
 	r.mu.Lock()
-	r.cli, r.accountID = cli, strconv.FormatInt(user.GetFBID(), 10)
+	r.cli, r.accountID, r.fbid = cli, strconv.FormatInt(user.GetFBID(), 10), user.GetFBID()
 	r.mu.Unlock()
 	r.emit(Event{Type: EventAccount, Account: &Account{ID: strconv.FormatInt(user.GetFBID(), 10), Name: user.GetName()}})
 	r.inbox.setAccount(user.GetFBID(), user.GetName())
@@ -245,7 +258,10 @@ func (r *runner) run(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	go r.fetchOlderThreads(ctx, cli)
+	go func() {
+		defer close(r.threadsLoaded)
+		r.fetchOlderThreads(ctx, cli)
+	}()
 	if r.cfg.E2EE {
 		e2ee, err := r.connectE2EE(ctx, cli, user.GetFBID())
 		if err != nil {
@@ -255,6 +271,7 @@ func (r *runner) run(ctx context.Context) error {
 			r.e2ee = e2ee
 			r.mu.Unlock()
 			defer e2ee.Disconnect()
+			go r.startHistory(ctx)
 		}
 	}
 	<-ctx.Done()
@@ -347,6 +364,8 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 	if len(devices) > 0 {
 		device = devices[0]
 		cli.SetDevice(device)
+	} else if r.cfg.NoNewDevice {
+		return nil, ErrNoEncryptionDevice
 	} else {
 		device = container.NewDevice()
 		if suggested := cli.MessengerLite.GetSuggestedDeviceID(); suggested != [16]byte{} {
@@ -364,6 +383,10 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 	if err != nil {
 		return nil, fmt.Errorf("prepare client: %w", err)
 	}
+	r.mu.Lock()
+	r.archive = messagixArchive{c: cli.GetSecureHistoryClient()}
+	r.identity = device.IdentityKey
+	r.mu.Unlock()
 	e2ee.AddEventHandler(func(raw any) {
 		switch evt := raw.(type) {
 		case *events.FBMessage:

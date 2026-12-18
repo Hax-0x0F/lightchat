@@ -84,3 +84,24 @@ func TestEventJSONContract(t *testing.T) {
 		t.Fatalf("JSON contract changed:\n got %s\nwant %s", got, want)
 	}
 }
+
+// The history event and restored messages; swift/LightCore decodes the same text.
+func TestHistoryEventJSONContract(t *testing.T) {
+	two := 2
+	got, err := json.Marshal([]Event{
+		{Type: EventHistory, History: &History{State: HistoryNeedsPIN}},
+		{Type: EventHistory, History: &History{State: HistoryWrongPIN, AttemptsRemaining: &two}, Error: "Messenger recovery failed: invalid (2 attempts remaining)"},
+		{Type: EventHistory, History: &History{State: HistoryRestored, Chats: 3, Messages: 120}},
+		{Type: EventMessage, Message: &Message{ID: "7", ThreadID: "555", SenderID: "1", Text: "old", Timestamp: 1766052466000, Encrypted: true, History: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"history","history":{"state":"needs_pin"}},` +
+		`{"type":"history","history":{"state":"wrong_pin","attempts_remaining":2},"error":"Messenger recovery failed: invalid (2 attempts remaining)"},` +
+		`{"type":"history","history":{"state":"restored","chats":3,"messages":120}},` +
+		`{"type":"message","message":{"id":"7","thread_id":"555","sender_id":"1","text":"old","timestamp_ms":1766052466000,"encrypted":true,"history":true}}]`
+	if string(got) != want {
+		t.Fatalf("JSON contract changed:\n got %s\nwant %s", got, want)
+	}
+}

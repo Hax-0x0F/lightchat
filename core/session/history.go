@@ -1,0 +1,584 @@
+package session
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
+	"go.mau.fi/whatsmeow/proto/waMsgApplication"
+	waTypes "go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"go.mau.fi/whatsmeow/util/keys"
+	"google.golang.org/protobuf/proto"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
+)
+
+// Errors RestoreHistory returns before it starts. Everything after that,
+// a wrong history PIN included, arrives as an EventHistory.
+var (
+	ErrInvalidPIN         = errors.New("the history PIN is six digits")
+	ErrNoEncryptionDevice = errors.New("encrypted chats are not connected with an encryption device")
+	ErrHistoryBusy        = errors.New("encrypted history is already being restored")
+	ErrHistoryRestored    = errors.New("encrypted history is already restored on this Mac")
+)
+
+// HistoryState is where restoring encrypted history stands. The values are
+// part of the JSON contract with the Swift app.
+type HistoryState string
+
+const (
+	// HistoryNeedsPIN: the account has a backup and this Mac has no history
+	// device yet; RestoreHistory with the history PIN adds one.
+	HistoryNeedsPIN HistoryState = "needs_pin"
+	// HistoryUnavailable: the account has no PIN backup, or Meta refuses
+	// recovery for this session.
+	HistoryUnavailable HistoryState = "unavailable"
+	HistoryRestoring   HistoryState = "restoring"
+	// HistoryRestored ends a restore; Chats and Messages count what came back.
+	HistoryRestored HistoryState = "restored"
+	// HistoryWrongPIN: Meta rejected the PIN. Core never tries it again.
+	HistoryWrongPIN HistoryState = "wrong_pin"
+	// HistoryPINLimit: no attempts are left; Meta locks recovery.
+	HistoryPINLimit HistoryState = "pin_limit"
+	// HistoryFailed: something else went wrong; Event.Error says what.
+	HistoryFailed HistoryState = "failed"
+)
+
+// History is the payload of an EventHistory. It never carries the PIN,
+// keys or message text.
+type History struct {
+	State HistoryState `json:"state"`
+	// AttemptsRemaining is set with HistoryWrongPIN when Meta says how many
+	// tries are left.
+	AttemptsRemaining *int `json:"attempts_remaining,omitempty"`
+	Chats             int  `json:"chats,omitempty"`
+	Messages          int  `json:"messages,omitempty"`
+}
+
+// DefaultHistoryPages is how many pages of HistoryPageSize messages a restore
+// fetches per encrypted chat. Scrolling back further is later work.
+const (
+	DefaultHistoryPages = 1
+	HistoryPageSize     = 50
+)
+
+// historyFetchDelay spaces out archive requests so a long chat list does not
+// hit rate limits.
+var historyFetchDelay = time.Second
+
+var historyPINPattern = regexp.MustCompile(`^[0-9]{6}$`)
+
+// historyFile holds the history device next to the encryption device store.
+const historyFile = "history.json"
+
+// historyArchive is what restoring history needs from messagix's
+// securehistory package. Tests replace it with a fake.
+type historyArchive interface {
+	backup(ctx context.Context) (*securehistory.Backup, error)
+	recoverPIN(ctx context.Context, b *securehistory.Backup, pin string) ([]byte, error)
+	prepare(ctx context.Context, b *securehistory.Backup, userID int64, code []byte, identity *keys.KeyPair) (*securehistory.Enrollment, error)
+	addDevice(ctx context.Context, e *securehistory.Enrollment) (*securehistory.Device, error)
+	fetch(ctx context.Context, d *securehistory.Device, threadID string, before int64, count int) (*securehistory.MessageRange, error)
+	decrypt(ctx context.Context, page *securehistory.MessageRange, d *securehistory.Device, threadID string, self int64, group bool) []*securehistory.DecryptedMessage
+}
+
+// messagixArchive is the real historyArchive: the steps of mautrix-meta's
+// restoreHistory and fetchEncryptedHistory (pkg/connector, v0.2612.0).
+type messagixArchive struct{ c *securehistory.Client }
+
+func (a messagixArchive) backup(ctx context.Context) (*securehistory.Backup, error) {
+	return a.c.GetBackup(ctx)
+}
+
+func (a messagixArchive) recoverPIN(ctx context.Context, b *securehistory.Backup, pin string) ([]byte, error) {
+	rec, err := a.c.RecoverPIN(ctx, b, pin)
+	if err != nil {
+		return nil, err
+	}
+	return rec.Code, nil
+}
+
+func (a messagixArchive) prepare(ctx context.Context, b *securehistory.Backup, userID int64, code []byte, identity *keys.KeyPair) (*securehistory.Enrollment, error) {
+	virtual, err := a.c.GetVirtualDevice(ctx, b, userID, code)
+	if err != nil {
+		return nil, err
+	}
+	epochs, err := virtual.DeriveEpochs()
+	if err != nil {
+		return nil, err
+	}
+	return virtual.PrepareDevice(b.ID, a.c.RegistrationID, identity, epochs)
+}
+
+func (a messagixArchive) addDevice(ctx context.Context, e *securehistory.Enrollment) (*securehistory.Device, error) {
+	return a.c.AddDevice(ctx, e)
+}
+
+func (a messagixArchive) fetch(ctx context.Context, d *securehistory.Device, threadID string, before int64, count int) (*securehistory.MessageRange, error) {
+	return a.c.FetchMessages(ctx, d, threadID, true, before, count)
+}
+
+func (a messagixArchive) decrypt(ctx context.Context, page *securehistory.MessageRange, d *securehistory.Device, threadID string, self int64, group bool) []*securehistory.DecryptedMessage {
+	return page.Decrypt(ctx, d, threadID, self, group)
+}
+
+// historyRestore is the runner's restore state.
+type historyRestore struct {
+	busy   bool
+	backup *securehistory.Backup
+	device *securehistory.Device // enrolled, or pending while Enrollment is set
+}
+
+// RestoreHistory checks the history PIN with Meta, adds a history device for
+// this Mac, and fetches older messages of every encrypted chat. It returns at
+// once; progress and the outcome arrive as EventHistory, and restored
+// messages as EventMessage with History set. A wrong PIN is reported once and
+// never retried.
+func (s *Session) RestoreHistory(pin string) error {
+	return s.r.restoreHistory(s.ctx, pin)
+}
+
+func (r *runner) restoreHistory(ctx context.Context, pin string) error {
+	if !historyPINPattern.MatchString(pin) {
+		return ErrInvalidPIN
+	}
+	r.mu.Lock()
+	archive, identity := r.archive, r.identity
+	r.mu.Unlock()
+	if archive == nil || identity == nil {
+		return ErrNoEncryptionDevice
+	}
+	if !r.claimHistory() {
+		return ErrHistoryBusy
+	}
+	if d := r.historyDevice(); d != nil && d.ID != "" {
+		r.releaseHistory()
+		return ErrHistoryRestored
+	}
+	go func() {
+		defer r.releaseHistory()
+		r.restore(ctx, archive, identity, pin)
+	}()
+	return nil
+}
+
+func (r *runner) restore(ctx context.Context, archive historyArchive, identity *keys.KeyPair, pin string) {
+	r.emitHistory(History{State: HistoryRestoring}, nil)
+	r.mu.Lock()
+	backup := r.history.backup
+	r.mu.Unlock()
+	if backup == nil {
+		var err error
+		if backup, err = archive.backup(ctx); err != nil {
+			r.historyFailed(ctx, err)
+			return
+		}
+	}
+	code, err := archive.recoverPIN(ctx, backup, pin)
+	if err != nil {
+		r.historyFailed(ctx, err)
+		return
+	}
+	enrollment, err := archive.prepare(ctx, backup, r.fbid, code, identity)
+	clear(code)
+	if err != nil {
+		r.historyFailed(ctx, err)
+		return
+	}
+	// Saved before Meta hears of it, so a crash in between can be confirmed
+	// later with the same request ID instead of enrolling twice.
+	enrollment.Device.Enrollment = enrollment.Info
+	if err := r.saveHistoryDevice(enrollment.Device); err != nil {
+		r.historyFailed(ctx, err)
+		return
+	}
+	device, err := r.enroll(ctx, archive, enrollment)
+	if err != nil {
+		r.historyFailed(ctx, err)
+		return
+	}
+	r.backfillHistory(ctx, archive, device)
+}
+
+// startHistory runs once the encryption client is connected: with a stored
+// history device it fetches the history again, since core keeps none (#4);
+// it finishes an enrollment a crash interrupted; otherwise it asks Meta
+// whether the account has a backup and reports needs_pin or unavailable.
+func (r *runner) startHistory(ctx context.Context) {
+	r.mu.Lock()
+	archive := r.archive
+	r.mu.Unlock()
+	if archive == nil || !r.claimHistory() {
+		return
+	}
+	device, err := loadHistoryDevice(r.historyPath())
+	if err != nil {
+		r.log.Warn().Err(err).Msg("Reading the history device failed")
+	}
+	switch {
+	case device != nil && device.ID != "":
+		r.setHistoryDevice(device)
+		defer r.releaseHistory()
+		r.emitHistory(History{State: HistoryRestoring}, nil)
+		r.backfillHistory(ctx, archive, device)
+	case device != nil && device.Enrollment != nil:
+		defer r.releaseHistory()
+		r.emitHistory(History{State: HistoryRestoring}, nil)
+		confirmed, err := r.enroll(ctx, archive, &securehistory.Enrollment{Device: device, Info: device.Enrollment})
+		if err != nil {
+			r.historyFailed(ctx, err)
+			return
+		}
+		r.backfillHistory(ctx, archive, confirmed)
+	default:
+		backup, err := archive.backup(ctx)
+		r.mu.Lock()
+		r.history.backup = backup
+		r.mu.Unlock()
+		r.releaseHistory()
+		switch {
+		case errors.Is(err, securehistory.ErrNoPINBackup):
+			r.emitHistory(History{State: HistoryUnavailable}, nil)
+		case err != nil:
+			r.historyFailed(ctx, err)
+		default:
+			r.emitHistory(History{State: HistoryNeedsPIN}, nil)
+		}
+	}
+}
+
+// enroll tells Meta about the history device, as mautrix-meta's
+// addHistoryDevice does. A rejected enrollment is dropped, so the next
+// attempt starts from the PIN again.
+func (r *runner) enroll(ctx context.Context, archive historyArchive, e *securehistory.Enrollment) (*securehistory.Device, error) {
+	if e.Info == nil {
+		r.dropHistoryDevice()
+		return nil, errors.New("history enrollment is unconfirmed")
+	}
+	device, err := archive.addDevice(ctx, e)
+	if err != nil {
+		var rejected *securehistory.EnrollmentError
+		if errors.As(err, &rejected) {
+			r.dropHistoryDevice()
+		}
+		return nil, err
+	}
+	if err := r.saveHistoryDevice(device); err != nil {
+		return nil, err
+	}
+	r.log.Info().Msg("Added the history device")
+	return device, nil
+}
+
+// backfillHistory fetches older messages of every encrypted chat in the list
+// and emits them as they come; nothing is kept.
+func (r *runner) backfillHistory(ctx context.Context, archive historyArchive, device *securehistory.Device) {
+	select {
+	case <-r.threadsLoaded:
+	case <-ctx.Done():
+		return
+	}
+	pages := r.cfg.HistoryPages
+	if pages == 0 {
+		pages = DefaultHistoryPages
+	}
+	var chats, messages int
+	first := true
+	for _, t := range r.inbox.snapshot() {
+		if !t.Encrypted || pages < 0 {
+			continue
+		}
+		if !first && !sleepCtx(ctx, historyFetchDelay) {
+			return
+		}
+		first = false
+		n, next, err := r.backfillChat(ctx, archive, device, t, pages)
+		device = next
+		messages += n
+		if n > 0 {
+			chats++
+		}
+		switch {
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, securehistory.ErrArchiveDeleted), errors.Is(err, securehistory.ErrArchiveBackupMismatch):
+			r.dropHistoryDevice()
+			r.historyFailed(ctx, err)
+			return
+		case err != nil:
+			r.log.Warn().Err(err).Msg("Fetching the history of an encrypted chat failed")
+		}
+	}
+	r.log.Info().Int("chats", chats).Int("messages", messages).Msg("Restored encrypted history")
+	r.emitHistory(History{State: HistoryRestored, Chats: chats, Messages: messages}, nil)
+}
+
+// backfillChat fetches up to pages pages of t's history, newest first, and
+// returns how many messages it emitted and the device with any new epochs.
+func (r *runner) backfillChat(ctx context.Context, archive historyArchive, device *securehistory.Device, t Thread, pages int) (int, *securehistory.Device, error) {
+	jid, err := chatJID(t)
+	if err != nil {
+		return 0, device, err
+	}
+	group := t.Kind == ThreadGroup
+	r.mu.Lock()
+	e2ee := r.e2ee
+	r.mu.Unlock()
+	before := time.Now().Add(time.Minute).UnixMilli()
+	emitted := 0
+	for page := 0; page < pages; page++ {
+		if page > 0 && !sleepCtx(ctx, historyFetchDelay) {
+			return emitted, device, ctx.Err()
+		}
+		rng, err := archive.fetch(ctx, device, t.ID, before, HistoryPageSize)
+		if errors.Is(err, securehistory.ErrArchiveThreadNotFound) {
+			return emitted, device, nil
+		} else if err != nil {
+			return emitted, device, err
+		}
+		if rng.Epochs != nil && len(rng.Epochs.Edges) > 0 {
+			if device, err = device.WithEpochs(rng.Epochs); err != nil {
+				return emitted, r.historyDevice(), fmt.Errorf("history epochs: %w", err)
+			}
+			if err := r.saveHistoryDevice(device); err != nil {
+				return emitted, device, err
+			}
+		}
+		msgs := make([]*Message, 0, len(rng.Messages))
+		for _, dm := range archive.decrypt(ctx, rng, device, t.ID, r.fbid, group) {
+			if m := archiveMessage(dm, t.ID); m != nil {
+				msgs = append(msgs, m)
+			}
+		}
+		slices.SortFunc(msgs, func(a, b *Message) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
+		r.historyMessages(ctx, e2ee, jid, group, msgs)
+		emitted += len(msgs)
+		info := rng.Range
+		if info == nil || info.HasMoreBefore == nil || !*info.HasMoreBefore || info.Before >= before {
+			break
+		}
+		before = info.Before
+	}
+	return emitted, device, nil
+}
+
+// historyMessages is encryptedMessage for a page of restored messages: the
+// chat list goes out once for the page, not once per message.
+func (r *runner) historyMessages(ctx context.Context, e2ee *whatsmeow.Client, chat waTypes.JID, group bool, msgs []*Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	changed := false
+	for _, m := range msgs {
+		changed = r.inbox.seen(m.ThreadID, group, m.Timestamp) || changed
+		changed = r.inbox.noteMessage(m) || changed
+	}
+	if changed {
+		r.emitThreads()
+	}
+	for _, m := range msgs {
+		r.emit(Event{Type: EventMessage, Message: m})
+	}
+	if group && e2ee != nil && r.inbox.needsParticipants(chat.User) {
+		go r.fetchParticipants(ctx, e2ee, chat)
+	}
+}
+
+// archiveMessage turns a decrypted archive message into a Message, applying
+// its latest edit; nil for an unsent message or one that is not shown in a
+// transcript, such as a reaction.
+func archiveMessage(dm *securehistory.DecryptedMessage, threadID string) *Message {
+	if dm == nil || dm.Message == nil {
+		return nil
+	}
+	parent, ok := decodeArchived(dm.Message)
+	if !ok {
+		return nil
+	}
+	meta := dm.Message.Message.GetMetadata()
+	if meta.GetMessageID() == "" || meta.GetSenderID() == "" {
+		return nil
+	}
+	text, kind := e2eeContent(parent)
+	if kind == "" {
+		return nil
+	}
+	var editAt int64
+	for _, sup := range dm.Supplementals {
+		if sup == nil || sup.Message == nil {
+			continue
+		}
+		dec, ok := decodeArchived(sup)
+		if !ok {
+			continue
+		}
+		app, _ := dec.Message.(*waConsumerApplication.ConsumerApplication)
+		if revoke := app.GetPayload().GetApplicationData().GetRevoke(); revoke != nil {
+			if target := revoke.GetKey().GetID(); target == "" || target == meta.GetMessageID() {
+				return nil
+			}
+			continue
+		}
+		edit := app.GetPayload().GetContent().GetEditMessage()
+		if edit == nil || kind != PreviewText || sup.Message.GetMetadata().GetSenderID() != meta.GetSenderID() {
+			continue
+		}
+		if target := edit.GetKey().GetID(); target != "" && target != meta.GetMessageID() {
+			continue
+		}
+		if sup.TimestampMS >= editAt {
+			editAt, text = sup.TimestampMS, edit.GetMessage().GetText()
+		}
+	}
+	return &Message{
+		ID:          meta.GetMessageID(),
+		ThreadID:    threadID,
+		SenderID:    meta.GetSenderID(),
+		Text:        text,
+		Timestamp:   dm.Message.TimestampMS,
+		Encrypted:   true,
+		History:     true,
+		previewKind: kind,
+	}
+}
+
+// decodeArchived reads the message application inside an archived message.
+// Transport events and admin messages are not messages and report false.
+func decodeArchived(p *securehistory.DecryptedProtobuf) (*events.FBMessage, bool) {
+	raw := p.Message.GetEncryptedTransportMessage()
+	if raw == nil {
+		return nil, false
+	}
+	var app waMsgApplication.MessageApplication
+	if err := proto.Unmarshal(raw, &app); err != nil {
+		return nil, false
+	}
+	dec, err := whatsmeow.DecodeFBApplication(&app)
+	if err != nil {
+		return nil, false
+	}
+	return &dec, true
+}
+
+// historyFailed reports err as the outcome of a restore. The error text of
+// messagix never holds the PIN or keys.
+func (r *runner) historyFailed(ctx context.Context, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	var recovery *securehistory.RecoveryError
+	switch {
+	case errors.As(err, &recovery) && recovery.AttemptsRemaining != nil && *recovery.AttemptsRemaining == 0:
+		r.emitHistory(History{State: HistoryPINLimit}, err)
+	case errors.As(err, &recovery):
+		r.emitHistory(History{State: HistoryWrongPIN, AttemptsRemaining: recovery.AttemptsRemaining}, err)
+	case errors.Is(err, securehistory.ErrNoPINBackup), errors.Is(err, securehistory.ErrRecoveryUnavailable):
+		r.emitHistory(History{State: HistoryUnavailable}, err)
+	default:
+		r.log.Warn().Err(err).Msg("Restoring encrypted history failed")
+		r.emitHistory(History{State: HistoryFailed}, err)
+	}
+}
+
+func (r *runner) emitHistory(h History, err error) {
+	r.emit(Event{Type: EventHistory, History: &h, Error: errString(err)})
+}
+
+func (r *runner) claimHistory() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.history.busy {
+		return false
+	}
+	r.history.busy = true
+	return true
+}
+
+func (r *runner) releaseHistory() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.history.busy = false
+}
+
+func (r *runner) historyDevice() *securehistory.Device {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.history.device
+}
+
+func (r *runner) setHistoryDevice(d *securehistory.Device) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.history.device = d
+}
+
+func (r *runner) historyPath() string {
+	return filepath.Join(r.cfg.DataDir, historyFile)
+}
+
+// saveHistoryDevice writes d with mode 600, the way e2ee.db is kept: it
+// holds keys to the account's encrypted backup.
+func (r *runner) saveHistoryDevice(d *securehistory.Device) error {
+	data, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	path := r.historyPath()
+	tmp, err := os.CreateTemp(filepath.Dir(path), historyFile+".*")
+	if err != nil {
+		return fmt.Errorf("save history device: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("save history device: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("save history device: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("save history device: %w", err)
+	}
+	r.setHistoryDevice(d)
+	return nil
+}
+
+func (r *runner) dropHistoryDevice() {
+	r.setHistoryDevice(nil)
+	if err := os.Remove(r.historyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		r.log.Warn().Err(err).Msg("Removing the history device failed")
+	}
+}
+
+func loadHistoryDevice(path string) (*securehistory.Device, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var d securehistory.Device
+	if err := json.Unmarshal(data, &d); err != nil {
+		return nil, fmt.Errorf("history device: %w", err)
+	}
+	return &d, nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-time.After(d):
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
