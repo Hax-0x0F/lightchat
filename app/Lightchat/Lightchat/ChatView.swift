@@ -16,7 +16,7 @@ struct ChatView: View {
                                        description: Text("Messages that arrive while Lightchat runs appear here."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Transcript(messages: messages)
+                Transcript(chat: chat, messages: messages)
                     .id(chat.id)
             }
         }

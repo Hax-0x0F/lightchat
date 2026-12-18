@@ -9,7 +9,7 @@ struct ChatList: View {
     var body: some View {
         List(model.chats, selection: $selection) { chat in
             let unread = model.unread[chat.id] ?? 0
-            ChatRow(chat: chat, unread: unread)
+            ChatRow(chat: chat, unread: unread, preview: model.preview(for: chat), accountID: model.accountID)
                 .badge(unread)
         }
         .overlay {
@@ -22,14 +22,14 @@ struct ChatList: View {
 
 /// A chat row: the avatar, the name with the time of the last activity on its
 /// baseline, and the unread count as the system badge. The preview of the last
-/// message goes under the name; the core delivers it with #19, until then
-/// `preview` stays nil and the row is one line. The time stays secondary in
-/// every state and an unread chat shows a semibold name; the count is a system
+/// message goes under the name, up to two lines; a chat without one is a single
+/// line. The time stays secondary in every state and an unread chat shows a semibold name; the count is a system
 /// badge, which keeps its contrast on a selected row (HIG, Sidebars; Color).
 struct ChatRow: View {
     let chat: Chat
     let unread: Int
-    var preview: String?
+    var preview: ChatPreview?
+    var accountID: String?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -46,8 +46,8 @@ struct ChatRow: View {
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
-                if let preview {
-                    Text(preview)
+                if let line = previewLine {
+                    Text(line)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -62,6 +62,26 @@ struct ChatRow: View {
         .accessibilityValue(unread > 0 ? Text("\(unread) unread") : Text(""))
         .accessibilityIdentifier(chat.id)
         .help(Text(chat.lastActivity, format: .dateTime))
+    }
+}
+
+/// What a row shows of a chat's last message: from the core's `Preview`, or from
+/// a message received since launch.
+struct ChatPreview: Equatable {
+    var kind: LightCore.Preview.Kind
+    var text: String?
+    var senderID: String?
+
+    init(_ preview: LightCore.Preview) {
+        kind = preview.kind
+        text = preview.text
+        senderID = preview.senderID
+    }
+
+    init(_ message: Message) {
+        kind = message.undecryptable ? .undecryptable : message.text.isEmpty ? .attachment : .text
+        text = message.text
+        senderID = message.senderID
     }
 }
 
@@ -86,6 +106,43 @@ struct Initials: View {
                 }
             }
             .accessibilityHidden(true)
+    }
+}
+
+extension ChatRow {
+    /// The preview as one styled line: "You: " before your own message, the
+    /// sender's first name in a group, and attachment or undecryptable content as
+    /// a word in italics (HIG, Typography: emphasis by style, not size). Nil when
+    /// there is nothing to show, so the row stays a single line.
+    var previewLine: AttributedString? {
+        guard let preview else { return nil }
+        var body: AttributedString
+        switch preview.kind {
+        case .text, .other:
+            let text = (preview.text ?? "")
+                .split(whereSeparator: \.isNewline)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { return nil }
+            body = AttributedString(text)
+        case .attachment:
+            body = AttributedString(String(localized: "Attachment"))
+            body.inlinePresentationIntent = .emphasized
+        case .undecryptable:
+            body = AttributedString(String(localized: "Encrypted message"))
+            body.inlinePresentationIntent = .emphasized
+        }
+        guard let who = previewSender else { return body }
+        return AttributedString(who + ": ") + body
+    }
+
+    private var previewSender: String? {
+        guard let senderID = preview?.senderID else { return nil }
+        if senderID == accountID { return String(localized: "You") }
+        guard chat.kind == .group,
+              let name = chat.participants.first(where: { $0.id == senderID })?.name,
+              let first = name.split(separator: " ").first else { return nil }
+        return String(first)
     }
 }
 

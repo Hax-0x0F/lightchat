@@ -34,6 +34,20 @@ final class AppModel {
     private var openWindow: OpenWindowAction?
 
     init() {
+        #if DEBUG
+        // `-demo` shows synthetic chats and never starts a session (Demo.swift).
+        if CommandLine.arguments.contains("-demo") {
+            let demo = Demo.make()
+            phase = .online
+            accountID = demo.accountID
+            accountName = demo.accountName
+            chats = demo.chats
+            messages = demo.messages
+            pinned = demo.pinned
+            unread = demo.unread
+            return
+        }
+        #endif
         if let cookies = SessionStore.load() {
             start(cookies)
         }
@@ -45,6 +59,13 @@ final class AppModel {
 
     func chat(_ id: Chat.ID?) -> Chat? {
         chats.first { $0.id == id }
+    }
+
+    /// The chat's preview: the newest message received since launch when there is
+    /// one, else the preview the core sent with the chat list.
+    func preview(for chat: Chat) -> ChatPreview? {
+        if let last = messages[chat.id]?.last, last.timestamp >= chat.lastActivity { return ChatPreview(last) }
+        return chat.preview.map { ChatPreview($0) }
     }
 
     func isOwn(_ message: Message) -> Bool {

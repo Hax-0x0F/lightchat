@@ -34,3 +34,25 @@ after the window has had time to redraw.
 
 - Evidence: `shot` and the frames of the static texts for the same window state, 2026-12-18.
 - Confidence: likely (2026-12-18). The cause, a window that is not redrawn while covered, was not checked.
+
+## `-demo` shows synthetic chats in Debug builds
+
+`Lightchat -demo` fills the app with invented chats (groups, 1:1, encrypted, pinned, every preview kind) from
+`Demo.swift` and never starts a session or reads the Keychain. The file is compiled under `#if DEBUG`, so a Release
+build has neither the data nor the argument. Use it for screenshots and journeys; the owner agreed to keep it.
+
+- Evidence: demo build launched with `mac.py launch APP -demo`, the accessibility tree listed the ten demo chats,
+  2026-12-18.
+- Confidence: confirmed (2026-12-18).
+
+## Driving the demo window with `mac.py`
+
+- `mac.py press` cannot select a sidebar row: the identifier (the chat ID) sits on the row's `StaticText`, and
+  `AXRow` and `AXStaticText` are not in its pressable roles. Setting `AXSelected` on the parent `AXRow` through the
+  accessibility API selects the chat without touching the mouse.
+- `-AppleInterfaceStyle Light` as a launch argument left the window dark on a dark system. `-NSRequiresAquaSystemAppearance YES`
+  gave the light appearance.
+- A window of a background app draws its title and toolbar dimmed, so grey titles in `shot` output are not a bug.
+
+- Evidence: `mac.py tree` of the demo window; one shot per argument, 2026-12-18.
+- Confidence: likely (2026-12-18). Each was tried once on macOS 27.
