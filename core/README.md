@@ -21,6 +21,22 @@ Facebook's settings.
 The spike never sends a message and never prints cookies. It logs `messagix` at info level, or debug with
 `-v`, never at trace, which would log request bodies.
 
+## Encrypted history
+
+`Session.RestoreHistory(pin)` restores encrypted messages sent before Lightchat's encryption device existed.
+It checks the history PIN with Meta once, adds a history device to the account's backup, then fetches one
+page of 50 messages per encrypted chat (`Config.HistoryPages` changes that) and emits them as `message`
+events with `history` set. Progress and the outcome arrive as `history` events: `needs_pin` after the
+encrypted chats connect, then `restoring` and `restored`, or `wrong_pin`, `pin_limit`, `unavailable` or
+`failed`. A wrong PIN is reported and never tried again, since Meta locks recovery after a few attempts:
+`wrong_pin` carries the number left when Meta gives it, and `pin_limit` means none are left.
+
+The history device is kept in `history.json` in the data folder, mode 600, and later starts fetch the
+history again with it, without the PIN ([ADR 0007](../docs/adr/0007-keep-the-history-device-next-to-the-encryption-device-store.md)).
+Core never logs or stores the PIN or the recovery code. `Config.NoNewDevice` makes a session fail instead
+of registering a new encryption device, so live checks use the device the spike registered. How the flow
+works upstream: [finding](../docs/findings/messagix.md#restoring-encrypted-history-needs-a-history-device-on-the-account).
+
 ## Updating messagix
 
 `go.mod` pins a mautrix-meta release and copies its `replace` directives

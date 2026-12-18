@@ -9,6 +9,9 @@ public struct Event: Decodable, Sendable, Equatable {
         case threads
         case message
         case unpinned
+        // A "history" event decodes as `.unknown` with `history` set: a new
+        // case would break the app's exhaustive switch, so the app task adds
+        // it together with the PIN prompt.
         case connected
         case encryptedConnected = "encrypted_connected"
         case disconnected
@@ -24,10 +27,14 @@ public struct Event: Decodable, Sendable, Equatable {
     public let message: Message?
     /// The chat an `.unpinned` event is about.
     public let threadID: String?
+    /// Where restoring encrypted history stands, set for a "history" event,
+    /// which decodes as `.unknown` for now.
+    public let history: HistoryStatus?
+    /// The reason of an `.error` event, or of a "history" event that failed.
     public let error: String?
 
     enum CodingKeys: String, CodingKey {
-        case type, account, threads, message, error
+        case type, account, threads, message, history, error
         case threadID = "thread_id"
     }
 
@@ -38,7 +45,49 @@ public struct Event: Decodable, Sendable, Equatable {
         chats = try c.decodeIfPresent([Chat].self, forKey: .threads) ?? []
         message = try c.decodeIfPresent(Message.self, forKey: .message)
         threadID = try c.decodeIfPresent(String.self, forKey: .threadID)
+        history = try c.decodeIfPresent(HistoryStatus.self, forKey: .history)
         error = try c.decodeIfPresent(String.self, forKey: .error)
+    }
+}
+
+/// Where restoring encrypted history with the history PIN stands
+/// (`History` in core/session/history.go).
+public struct HistoryStatus: Decodable, Sendable, Equatable {
+    public enum State: String, Sendable {
+        /// The account has a backup and this Mac has no history device yet:
+        /// ask for the history PIN, or let the person skip it.
+        case needsPIN = "needs_pin"
+        /// The account has no PIN backup, or Meta refuses recovery for this session.
+        case unavailable
+        case restoring
+        /// Done; `chats` and `messages` count what came back.
+        case restored
+        /// Meta rejected the PIN; `attemptsRemaining` says how many tries are left
+        /// when Meta tells. Core never tries a PIN again on its own.
+        case wrongPIN = "wrong_pin"
+        /// No attempts are left.
+        case pinLimit = "pin_limit"
+        /// Something else went wrong; the event's `error` says what.
+        case failed
+        case unknown
+    }
+
+    public let state: State
+    public let attemptsRemaining: Int?
+    public let chats: Int
+    public let messages: Int
+
+    enum CodingKeys: String, CodingKey {
+        case state, chats, messages
+        case attemptsRemaining = "attempts_remaining"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = State(rawValue: try c.decode(String.self, forKey: .state)) ?? .unknown
+        attemptsRemaining = try c.decodeIfPresent(Int.self, forKey: .attemptsRemaining)
+        chats = try c.decodeIfPresent(Int.self, forKey: .chats) ?? 0
+        messages = try c.decodeIfPresent(Int.self, forKey: .messages) ?? 0
     }
 }
 
@@ -122,9 +171,12 @@ public struct Message: Decodable, Sendable, Equatable, Identifiable {
     public let undecryptable: Bool
     /// The chat's pinned message; it belongs in the pinned bar, not the transcript.
     public let pinned: Bool
+    /// Restored from the encrypted backup with the history PIN: old, already
+    /// read, and no reason to notify.
+    public let history: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, text, encrypted, undecryptable, pinned
+        case id, text, encrypted, undecryptable, pinned, history
         case threadID = "thread_id"
         case senderID = "sender_id"
         case timestamp = "timestamp_ms"
@@ -140,6 +192,7 @@ public struct Message: Decodable, Sendable, Equatable, Identifiable {
         encrypted = try c.decode(Bool.self, forKey: .encrypted)
         undecryptable = try c.decodeIfPresent(Bool.self, forKey: .undecryptable) ?? false
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? false
     }
 }
 

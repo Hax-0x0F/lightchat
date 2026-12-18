@@ -77,3 +77,48 @@ let contractJSON = #"""
         _ = try Session.send("hi", to: "1", handle: 0)
     }
 }
+
+// The same text as TestHistoryEventJSONContract in core/session/session_test.go.
+let historyContractJSON = #"""
+[{"type":"history","history":{"state":"needs_pin"}},{"type":"history","history":{"state":"wrong_pin","attempts_remaining":2},"error":"Messenger recovery failed: invalid (2 attempts remaining)"},{"type":"history","history":{"state":"restored","chats":3,"messages":120}},{"type":"message","message":{"id":"7","thread_id":"555","sender_id":"1","text":"old","timestamp_ms":1766052466000,"encrypted":true,"history":true}}]
+"""#
+
+@Test func decodesTheHistoryEventContract() throws {
+    let events = try JSONDecoder().decode([Event].self, from: Data(historyContractJSON.utf8))
+    // A history event is `.unknown` until the app handles it; see Event.Kind.
+    #expect(events.map(\.kind) == [.unknown, .unknown, .unknown, .message])
+    #expect(events[0].history?.state == .needsPIN)
+    #expect(events[0].history?.attemptsRemaining == nil)
+    #expect(events[1].history?.state == .wrongPIN)
+    #expect(events[1].history?.attemptsRemaining == 2)
+    #expect(events[1].error?.isEmpty == false)
+    #expect(events[2].history?.state == .restored)
+    #expect(events[2].history?.chats == 3)
+    #expect(events[2].history?.messages == 120)
+    let message = try #require(events[3].message)
+    #expect(message.history && message.encrypted)
+}
+
+@Test func decodesHistoryStatesFromTheFutureAndPlainMessages() throws {
+    let event = try JSONDecoder().decode(Event.self, from: Data(#"{"type":"history","history":{"state":"from_the_future"}}"#.utf8))
+    #expect(event.history?.state == .unknown)
+    let live = try JSONDecoder().decode(Event.self, from: Data(
+        #"{"type":"message","message":{"id":"m","thread_id":"7","sender_id":"1","text":"x","timestamp_ms":1,"encrypted":true}}"#.utf8))
+    #expect(live.message?.history == false)
+}
+
+// Core answers a restore for a session that does not exist with an error,
+// which has to come back as a RestoreHistoryError across the C boundary.
+@Test func restoreHistoryReportsCoreErrorsThroughTheCBoundary() {
+    #expect(throws: RestoreHistoryError.failed("lc_restore_history: no such session")) {
+        try Session.restoreHistory(pin: "246810", handle: 0)
+    }
+}
+
+@Test func configurationAsksCoreNotToRegisterADeviceOnlyWhenTold() throws {
+    func json(_ c: SessionConfiguration) throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
+    }
+    #expect(try json(SessionConfiguration(cookies: [:]))["no_new_device"] == nil)
+    #expect(try json(SessionConfiguration(cookies: [:], allowsNewDevice: false))["no_new_device"] as? Bool == true)
+}

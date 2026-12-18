@@ -10,14 +10,18 @@ public struct SessionConfiguration: Encodable, Sendable {
     public var encryptedChats: Bool
     public var logFile: URL?
     public var debugLogging: Bool
+    /// Whether core may register a new encryption device when
+    /// `dataDirectory` holds none. Checks against a real account turn it off.
+    public var allowsNewDevice: Bool
 
     public init(cookies: [String: String], dataDirectory: URL? = nil, encryptedChats: Bool = true,
-                logFile: URL? = nil, debugLogging: Bool = false) {
+                logFile: URL? = nil, debugLogging: Bool = false, allowsNewDevice: Bool = true) {
         self.cookies = cookies
         self.dataDirectory = dataDirectory
         self.encryptedChats = encryptedChats
         self.logFile = logFile
         self.debugLogging = debugLogging
+        self.allowsNewDevice = allowsNewDevice
     }
 
     enum CodingKeys: String, CodingKey {
@@ -26,6 +30,7 @@ public struct SessionConfiguration: Encodable, Sendable {
         case encryptedChats = "e2ee"
         case logFile = "log_path"
         case debugLogging = "debug"
+        case noNewDevice = "no_new_device"
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -35,6 +40,7 @@ public struct SessionConfiguration: Encodable, Sendable {
         try c.encode(encryptedChats, forKey: .encryptedChats)
         try c.encodeIfPresent(logFile?.path, forKey: .logFile)
         try c.encode(debugLogging, forKey: .debugLogging)
+        if !allowsNewDevice { try c.encode(true, forKey: .noNewDevice) }
     }
 }
 
@@ -49,6 +55,31 @@ public struct SendError: Error, Equatable, CustomStringConvertible {
 
     public init(description: String) {
         self.description = description
+    }
+}
+
+/// Why restoring encrypted history did not start. Once it starts, the
+/// outcome, a wrong PIN included, arrives as an event with `history` set.
+public enum RestoreHistoryError: Error, Equatable, CustomStringConvertible {
+    /// The history PIN is six digits; nothing was sent to Meta.
+    case invalidPIN
+    /// Encrypted chats are not connected yet, or are turned off.
+    case noEncryptionDevice
+    /// A restore is already running.
+    case busy
+    /// This Mac already has a history device; core restores on each start.
+    case alreadyRestored
+    /// Core's text, in English, for the log.
+    case failed(String)
+
+    public var description: String {
+        switch self {
+        case .invalidPIN: "invalid history PIN"
+        case .noEncryptionDevice: "no encryption device"
+        case .busy: "already restoring"
+        case .alreadyRestored: "already restored"
+        case .failed(let message): message
+        }
     }
 }
 
@@ -103,6 +134,29 @@ public final class Session: Sendable {
         }
         defer { lc_free(result) }
         return try JSONDecoder().decode(Message.self, from: Data(String(cString: result).utf8))
+    }
+
+    /// Starts restoring encrypted history with the history PIN and returns at
+    /// once. Progress and the outcome arrive on `events` with `history` set, and
+    /// restored messages as `.message` with `history` set. Core sends the PIN
+    /// to Meta once and never keeps or logs it.
+    public func restoreHistory(pin: String) throws(RestoreHistoryError) {
+        try Session.restoreHistory(pin: pin, handle: handle)
+    }
+
+    static func restoreHistory(pin: String, handle: Int64) throws(RestoreHistoryError) {
+        var errorOut: UnsafeMutablePointer<CChar>?
+        let result = pin.withCString { lc_restore_history(handle, UnsafeMutablePointer(mutating: $0), &errorOut) }
+        let message = errorOut.map { String(cString: $0) } ?? "lightcore did not restore history"
+        if let errorOut { lc_free(errorOut) }
+        switch Int(result) {
+        case LC_HISTORY_STARTED: return
+        case LC_HISTORY_INVALID_PIN: throw .invalidPIN
+        case LC_HISTORY_NO_DEVICE: throw .noEncryptionDevice
+        case LC_HISTORY_BUSY: throw .busy
+        case LC_HISTORY_RESTORED: throw .alreadyRestored
+        default: throw .failed(message)
+        }
     }
 
     /// Disconnects and waits until the last event was delivered. Safe to call twice.

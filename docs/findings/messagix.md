@@ -105,3 +105,22 @@ whatsmeow's `GetGroupInfo`, which mautrix-meta also uses, has not run against Me
 - Evidence: `lightcore-probe` with `LIGHTCORE_DEBUG=1`, counts of previews by kind and of participants per
   chat, and the table field names in the debug log, 2026-12-18.
 - Confidence: confirmed (2026-12-18) for the counts on this account; the encrypted group path is untested.
+
+## Restoring encrypted history needs a history device on the account
+
+At `v0.2612.0`, `pkg/messagix/securehistory` restores history in five calls: `GetBackup` finds the PIN backup,
+`RecoverPIN` checks the history PIN with Meta's HSM over OPAQUE and returns a 40-character recovery code,
+`GetVirtualDevice` and `DeriveEpochs` turn the code into the backup's keys, and `AddDevice` enrolls a history
+device bound to the encryption device's identity key. `FetchMessages` refuses to run without the device ID
+that `AddDevice` returns, so reading the archive always adds a device to the account's backup. `RecoverPIN`
+reports a wrong PIN as `RecoveryError` with the attempts Meta says are left; at zero, recovery is locked.
+This version has no recovery-code login: mautrix-meta's `recovery_code` option exists only on its main
+branch after `v0.2612.0`, so core supports the PIN only. Archive pages hold up to the requested count of
+messages, newest first, each with edits, reactions and unsends as supplementals; core applies edits and
+unsends and leaves out reactions.
+
+- Evidence: `pkg/connector/login_history.go`, `history.go`, `backfill_e2ee.go` and
+  `pkg/messagix/securehistory` in the module cache at `v0.2612.0`, read 2026-12-18; the reference clone at
+  `v0.2612.0-14` for the recovery-code option. `core/session/history.go` follows these files.
+- Confidence: likely (2026-12-18). Read in code and tested against fakes only; the owner's live run with
+  `lightcore-probe --history-pin` has not happened yet.

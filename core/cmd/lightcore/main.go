@@ -4,12 +4,19 @@
 //
 //	int64_t lc_start(const char *config_json, lc_event_cb cb, void *ctx, char **error_out);
 //	char   *lc_send(int64_t handle, const char *thread_id, const char *text, char **error_out);
+//	int     lc_restore_history(int64_t handle, const char *pin, char **error_out);
 //	void    lc_stop(int64_t handle);
 //	void    lc_free(char *s);
 //
 // lc_send blocks until Meta confirms the message, so call it off the main
 // thread. It returns the sent message as JSON (session.Message) that lc_free
 // releases, or NULL with a message in *error_out that lc_free releases too.
+//
+// lc_restore_history starts restoring encrypted history with the history PIN
+// and returns at once. It returns LC_HISTORY_STARTED, after which progress
+// and the outcome, a wrong PIN included, arrive as "history" events; any
+// other value says why it did not start, with a message in *error_out that
+// lc_free releases. Core never logs or keeps the PIN.
 //
 // cb is called from Go threads with one JSON-encoded session.Event at a time;
 // the string is valid only during the call. After lc_stop returns, cb is not
@@ -22,6 +29,17 @@ package main
 
 typedef void (*lc_event_cb)(void *ctx, const char *event_json);
 
+// Results of lc_restore_history.
+enum {
+	LC_HISTORY_STARTED = 0,
+	LC_HISTORY_INVALID_PIN = 1,
+	LC_HISTORY_NO_DEVICE = 2,
+	LC_HISTORY_BUSY = 3,
+	LC_HISTORY_RESTORED = 4,
+	LC_HISTORY_NO_SESSION = 5,
+	LC_HISTORY_FAILED = 6,
+};
+
 static inline void lc_call(lc_event_cb cb, void *ctx, const char *event_json) {
 	cb(ctx, event_json);
 }
@@ -31,6 +49,7 @@ import "C"
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -96,6 +115,35 @@ func lc_send(handle C.int64_t, threadID, text *C.char, errorOut **C.char) *C.cha
 		return fail("lc_send: encode message: " + err.Error())
 	}
 	return C.CString(string(data))
+}
+
+//export lc_restore_history
+func lc_restore_history(handle C.int64_t, pin *C.char, errorOut **C.char) C.int {
+	fail := func(code C.int, msg string) C.int {
+		if errorOut != nil {
+			*errorOut = C.CString(msg)
+		}
+		return code
+	}
+	v, ok := sessions.Load(int64(handle))
+	if !ok {
+		return fail(C.LC_HISTORY_NO_SESSION, "lc_restore_history: no such session")
+	}
+	err := v.(*session.Session).RestoreHistory(C.GoString(pin))
+	switch {
+	case err == nil:
+		return C.LC_HISTORY_STARTED
+	case errors.Is(err, session.ErrInvalidPIN):
+		return fail(C.LC_HISTORY_INVALID_PIN, err.Error())
+	case errors.Is(err, session.ErrNoEncryptionDevice):
+		return fail(C.LC_HISTORY_NO_DEVICE, err.Error())
+	case errors.Is(err, session.ErrHistoryBusy):
+		return fail(C.LC_HISTORY_BUSY, err.Error())
+	case errors.Is(err, session.ErrHistoryRestored):
+		return fail(C.LC_HISTORY_RESTORED, err.Error())
+	default:
+		return fail(C.LC_HISTORY_FAILED, err.Error())
+	}
 }
 
 //export lc_stop
