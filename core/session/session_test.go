@@ -1,0 +1,70 @@
+package session
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+)
+
+func TestStartRefusesMissingCookies(t *testing.T) {
+	_, err := Start(Config{Cookies: map[string]string{"c_user": "1"}}, func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("want a missing-cookies error, got %v", err)
+	}
+}
+
+func TestStartRefusesE2EEWithoutDataDir(t *testing.T) {
+	cookies := map[string]string{"c_user": "1", "xs": "x", "datr": "d"}
+	_, err := Start(Config{Cookies: cookies, E2EE: true}, func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "data_dir") {
+		t.Fatalf("want a data_dir error, got %v", err)
+	}
+}
+
+func TestThreadKinds(t *testing.T) {
+	cases := []struct {
+		in        table.ThreadType
+		kind      ThreadKind
+		encrypted bool
+	}{
+		{table.ONE_TO_ONE, ThreadDirect, false},
+		{table.ENCRYPTED_OVER_WA_ONE_TO_ONE, ThreadDirect, true},
+		{table.GROUP_THREAD, ThreadGroup, false},
+		{table.ENCRYPTED_OVER_WA_GROUP, ThreadGroup, true},
+		{table.MARKETPLACE, ThreadOther, false},
+	}
+	for _, c := range cases {
+		kind, encrypted := threadKind(c.in)
+		if kind != c.kind || encrypted != c.encrypted {
+			t.Errorf("threadKind(%d) = %s, %v; want %s, %v", c.in, kind, encrypted, c.kind, c.encrypted)
+		}
+	}
+}
+
+// The JSON shape is the contract with swift/LightCore; its tests decode the same text.
+func TestEventJSONContract(t *testing.T) {
+	tbl := &table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
+			{ThreadKey: 1000000000000003, ThreadName: "Group", ThreadType: table.GROUP_THREAD, LastActivityTimestampMs: 1766052465000},
+		},
+		LSInsertMessage: []*table.LSInsertMessage{
+			{MessageId: "mid.1", ThreadKey: 1000000000000003, SenderId: 100, Text: "hi", TimestampMs: 1766052466000},
+		},
+	}
+	got, err := json.Marshal([]Event{
+		{Type: EventThreads, Threads: threadsFrom(tbl)},
+		{Type: EventMessage, Message: messagesFrom(tbl)[0]},
+		{Type: EventStopped},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"threads","threads":[{"id":"1000000000000003","name":"Group","kind":"group","encrypted":false,"last_activity_ms":1766052465000}]},` +
+		`{"type":"message","message":{"id":"mid.1","thread_id":"1000000000000003","sender_id":"100","text":"hi","timestamp_ms":1766052466000,"encrypted":false}},` +
+		`{"type":"stopped"}]`
+	if string(got) != want {
+		t.Fatalf("JSON contract changed:\n got %s\nwant %s", got, want)
+	}
+}

@@ -7,3 +7,5 @@
 .DS_Store
 __pycache__/
 /.build/
+/swift/LightCore/Frameworks/
+/swift/LightCore/.build/

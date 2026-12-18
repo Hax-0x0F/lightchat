@@ -10,14 +10,15 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 - Start at [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Findings: [docs/findings/](docs/findings/).
 - Tracker: Gitea issues of `haxtistic/lightchat` (`tea issues ls`).
 - herdr prefix: `ligh-`
-- Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: `go vet ./... && go test ./...` in `core/`.
+- Checks: `scripts/check.sh` (`--fast` for the quick steps). Narrow tests: `go vet ./... && go test ./...` in `core/`; `scripts/build-core.sh`, then `swift test` in `swift/LightCore/`.
 - User-facing strings: EN and PL.
 - Platform: macOS 27 and later only.
 
 ## Layout
 
 ```text
-core/       Go module over messagix; cmd/spike is the login and receive spike
+core/       Go module over messagix: session/ runs an account, cmd/lightcore is the C API, cmd/spike the spike
+swift/LightCore/ Swift package over the C library; scripts/build-core.sh builds the library first
 spike-login/ Swift helper that logs in through a web view and saves the session cookies
 docs/       roadmap, ADRs, findings
 scripts/    entry points, run locally and by CI; spike.sh runs the spike, update-messagix.sh updates messagix

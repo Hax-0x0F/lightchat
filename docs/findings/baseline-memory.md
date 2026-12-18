@@ -19,3 +19,14 @@ Signal Desktop used 194 MB across 6 processes on the same day, for comparison.
 
 - Evidence: `footprint -p` on each Signal process, 2026-12-18.
 - Confidence: confirmed (2026-12-18)
+
+## The LightCore bridge holds about 20 MB with encrypted chats connected
+
+`lightcore-probe` (Swift, linking `CLightCore.xcframework`) logged in with the spike's session, connected
+to the realtime and the encrypted socket, and received 3 messages. Its process footprint was 10 MB at
+start and 20 MB after 60 seconds, against 1148 MB for the Messenger web page in Chatpane. This is the
+protocol layer alone, without any interface.
+
+- Evidence: `swift run lightcore-probe 60` in `swift/LightCore`, footprint from `proc_pid_rusage`
+  (`ri_phys_footprint`, the number Activity Monitor shows), 2026-12-18.
+- Confidence: confirmed (2026-12-18) for one minute; growth over hours is not yet measured.
