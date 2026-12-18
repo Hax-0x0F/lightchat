@@ -39,3 +39,11 @@ let contractJSON = #"""
         Issue.record("unexpected error \(error)")
     }
 }
+
+// Core answers a send for a session that does not exist with an error, which
+// has to come back as a SendError across the C boundary.
+@Test func sendReportsCoreErrorsThroughTheCBoundary() {
+    #expect(throws: SendError(description: "lc_send: no such session")) {
+        _ = try Session.send("hi", to: "1", handle: 0)
+    }
+}

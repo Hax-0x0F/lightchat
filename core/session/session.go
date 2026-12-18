@@ -63,6 +63,7 @@ const (
 
 // Session is one running account. Start returns at once; progress arrives as Events.
 type Session struct {
+	ctx    context.Context // done when the session stops
 	cancel context.CancelFunc
 	done   chan struct{}
 	logOut io.Closer
@@ -86,7 +87,7 @@ func Start(cfg Config, emit func(Event)) (*Session, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox()}
-	s := &Session{cancel: cancel, done: make(chan struct{}), logOut: closer, r: r}
+	s := &Session{ctx: ctx, cancel: cancel, done: make(chan struct{}), logOut: closer, r: r}
 	var mu sync.Mutex
 	r.emit = func(e Event) {
 		mu.Lock()

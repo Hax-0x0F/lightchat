@@ -42,6 +42,12 @@ public struct SessionStartError: Error, Equatable, CustomStringConvertible {
     public let description: String
 }
 
+/// Why a message was not sent: core's text, in English, for the log; the app
+/// words its own message.
+public struct SendError: Error, Equatable, CustomStringConvertible {
+    public let description: String
+}
+
 /// One running Messenger account. Events arrive on `events` until `.stopped`,
 /// which is always the last one; then the stream finishes.
 public final class Session: Sendable {
@@ -68,6 +74,31 @@ public final class Session: Sendable {
         self.events = stream
         self.handle = handle
         self.sink = sink
+    }
+
+    /// Sends a text message to the chat with `chatID` and returns it as Meta
+    /// confirmed it. The same message later arrives on `events` again with the
+    /// same `id`; show it once. Takes as long as Meta needs to answer, up to
+    /// about 45 seconds.
+    public func send(_ text: String, to chatID: String) async throws -> Message {
+        let handle = handle
+        return try await Task.detached { try Session.send(text, to: chatID, handle: handle) }.value
+    }
+
+    static func send(_ text: String, to chatID: String, handle: Int64) throws -> Message {
+        var errorOut: UnsafeMutablePointer<CChar>?
+        let result = chatID.withCString { chat in
+            text.withCString { body in
+                lc_send(handle, UnsafeMutablePointer(mutating: chat), UnsafeMutablePointer(mutating: body), &errorOut)
+            }
+        }
+        guard let result else {
+            let message = errorOut.map { String(cString: $0) } ?? "lightcore did not send the message"
+            if let errorOut { lc_free(errorOut) }
+            throw SendError(description: message)
+        }
+        defer { lc_free(result) }
+        return try JSONDecoder().decode(Message.self, from: Data(String(cString: result).utf8))
     }
 
     /// Disconnects and waits until the last event was delivered. Safe to call twice.
