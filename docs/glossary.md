@@ -49,7 +49,7 @@ For example (examples in code blocks are not rules):
 
 ### Participant
 
-- **Status:** undecided
+- **Status:** decided
 - **Is:** a person in a chat, the own account included.
 - **Is not:** a contact, which is anyone Meta has a name for.
 - **PL:** uczestnik
