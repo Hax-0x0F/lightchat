@@ -27,6 +27,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Go
+        # The version comes from core/go.mod; the action is pinned to a release tag.
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
       - name: Tools
         run: |
           apt-get update
