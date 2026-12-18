@@ -24,6 +24,16 @@
         }
       }
     },
+    "Attachment" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Załącznik"
+          }
+        }
+      }
+    },
     "Attachment or other content" : {
       "localizations" : {
         "pl" : {
@@ -70,6 +80,16 @@
           "stringUnit" : {
             "state" : "machine_translated",
             "value" : "Rozłączono"
+          }
+        }
+      }
+    },
+    "Encrypted message" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaszyfrowana wiadomość"
           }
         }
       }
@@ -300,6 +320,16 @@
           "stringUnit" : {
             "state" : "machine_translated",
             "value" : "Wczoraj"
+          }
+        }
+      }
+    },
+    "You" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ty"
           }
         }
       }

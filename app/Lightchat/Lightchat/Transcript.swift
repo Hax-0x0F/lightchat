@@ -13,6 +13,7 @@ import SwiftUI
 /// `.id(chat.id)`, so each chat gets a fresh scroll view at the bottom.
 struct Transcript: View {
     @Environment(AppModel.self) private var model
+    let chat: Chat
     let messages: [Message]
     @State private var position = ScrollPosition()
 
@@ -24,8 +25,8 @@ struct Transcript: View {
                         if let header = entry.header {
                             TimeHeader(date: entry.message.timestamp, withDay: header == .dayAndTime)
                         }
-                        Bubble(message: entry.message, own: entry.own)
-                            .padding(.top, entry.header == nil && entry.sameSender ? 2 : 8)
+                        Bubble(message: entry.message, own: entry.own, sender: entry.showsSender && chat.kind == .group ? senderName(entry.message) : nil)
+                            .padding(.top, entry.startsRun ? 8 : 2)
                     }
                 }
             }
@@ -55,6 +56,14 @@ struct Transcript: View {
     /// More than this between two messages starts a new time row.
     private static let timeGap: TimeInterval = 15 * 60
 
+    /// The sender's name above the first bubble of a run in a group chat (HIG,
+    /// Messaging: show who wrote it when more than two people talk). Nil when the
+    /// core knows no name.
+    private func senderName(_ message: Message) -> String? {
+        let name = chat.participants.first { $0.id == message.senderID }?.name
+        return name?.isEmpty == false ? name : nil
+    }
+
     private var entries: [Entry] {
         let calendar = Calendar.current
         var previous: Message?
@@ -77,6 +86,9 @@ struct Transcript: View {
         let own: Bool
         let header: Header?
         let sameSender: Bool
+        /// The first message of a run: after a time row or from another sender.
+        var startsRun: Bool { header != nil || !sameSender }
+        var showsSender: Bool { startsRun && !own }
         var id: String { message.id }
     }
 
