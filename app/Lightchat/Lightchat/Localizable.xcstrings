@@ -111,6 +111,16 @@
         }
       }
     },
+    "Message" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wiadomość"
+          }
+        }
+      }
+    },
     "Messages that arrive while Lightchat runs appear here." : {
       "localizations" : {
         "pl" : {
@@ -217,6 +227,16 @@
           "stringUnit" : {
             "state" : "machine_translated",
             "value" : "Zalogowano jako"
+          }
+        }
+      }
+    },
+    "The message was not sent." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie wysłano wiadomości."
           }
         }
       }
