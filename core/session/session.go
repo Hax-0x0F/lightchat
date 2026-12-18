@@ -52,6 +52,13 @@ type Config struct {
 	// NoNewDevice refuses to register an encryption device when DataDir holds
 	// none, so a check can only use the device registered earlier.
 	NoNewDevice bool `json:"no_new_device,omitempty"`
+	// HistoryDevice is the item Start's HistoryStore saved last, read back by
+	// the app from the Keychain; empty when there is none. It holds keys:
+	// never log a Config.
+	HistoryDevice []byte `json:"history_device,omitempty"`
+	// HistoryDeviceError says why the app could not read that item; core then
+	// reports a failed restore and refuses RestoreHistory.
+	HistoryDeviceError string `json:"history_device_error,omitempty"`
 }
 
 // DefaultThreadPages fetches older threads in a few pages, like mautrix-meta's
@@ -80,8 +87,9 @@ type Session struct {
 
 // Start validates cfg and begins logging in in the background. emit is called
 // from background goroutines, one event at a time, until the session stops;
-// the last event is always EventStopped.
-func Start(cfg Config, emit func(Event)) (*Session, error) {
+// the last event is always EventStopped. store keeps the history device; with
+// nil, RestoreHistory fails before it adds one.
+func Start(cfg Config, emit func(Event), store HistoryStore) (*Session, error) {
 	c, err := parseCookies(cfg.Cookies)
 	if err != nil {
 		return nil, err
@@ -94,7 +102,8 @@ func Start(cfg Config, emit func(Event)) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &runner{cfg: cfg, log: log, cookies: c, inbox: newInbox(), pins: newPins(), threadsLoaded: make(chan struct{})}
+	r := &runner{cfg: cfg, log: log, cookies: c, store: store, inbox: newInbox(), pins: newPins(), threadsLoaded: make(chan struct{})}
+	r.history.stored, r.cfg.HistoryDevice = cfg.HistoryDevice, nil
 	s := &Session{ctx: ctx, cancel: cancel, done: make(chan struct{}), logOut: closer, r: r}
 	var mu sync.Mutex
 	r.emit = func(e Event) {
@@ -164,6 +173,7 @@ type runner struct {
 	log     zerolog.Logger
 	cookies *cookies.Cookies
 	emit    func(Event)
+	store   HistoryStore
 	inbox   *inbox
 	pins    *pins
 	// threadsLoaded closes when the older threads have been fetched.

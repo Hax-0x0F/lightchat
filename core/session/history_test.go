@@ -1,10 +1,13 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -40,12 +43,63 @@ type fakeArchive struct {
 	fetchErr   error
 	pages      map[string][]fakePage
 	recovered  chan struct{} // closed by the test to let recoverPIN return
-	dataDir    string
+	store      *memStore
 
 	recoverCalls, prepareCalls, addCalls int
 	fetches                              []string // thread IDs, in order
 	befores                              []int64
-	pendingOnAdd                         bool // whether the pending device was on disk when addDevice ran
+	pendingOnAdd                         bool // whether the pending device was stored when addDevice ran
+}
+
+// memStore stands in for LightCore's Keychain item.
+type memStore struct {
+	mu             sync.Mutex
+	item           []byte // a copy of the last save; nil after a delete
+	err            error  // returned by every call when set
+	saves, deletes int
+}
+
+func (m *memStore) save(data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	if data == nil {
+		m.item = nil
+		m.deletes++
+		return nil
+	}
+	m.item = bytes.Clone(data)
+	m.saves++
+	return nil
+}
+
+// storedNoTest decodes the item for the fake archive; nil when there is none
+// or it does not decode.
+func (m *memStore) storedNoTest() *storedHistoryDevice {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var item storedHistoryDevice
+	if m.item == nil || json.Unmarshal(m.item, &item) != nil || item.Device == nil {
+		return nil
+	}
+	return &item
+}
+
+// stored decodes the item, or returns nil when there is none.
+func (m *memStore) stored(t *testing.T) *storedHistoryDevice {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.item == nil {
+		return nil
+	}
+	var item storedHistoryDevice
+	if err := json.Unmarshal(m.item, &item); err != nil {
+		t.Fatalf("stored item: %v", err)
+	}
+	return &item
 }
 
 func (f *fakeArchive) backup(context.Context) (*securehistory.Backup, error) {
@@ -90,7 +144,7 @@ func (f *fakeArchive) addDevice(_ context.Context, e *securehistory.Enrollment) 
 	f.mu.Lock()
 	f.addCalls++
 	f.mu.Unlock()
-	if d, _ := loadHistoryDevice(filepath.Join(f.dataDir, historyFile)); d != nil && d.ID == "" && d.Enrollment != nil {
+	if item := f.store.storedNoTest(); item != nil && item.Device.ID == "" && item.Device.Enrollment != nil {
 		f.pendingOnAdd = true
 	}
 	if f.addErr != nil {
@@ -196,6 +250,7 @@ func message(id, sender, text string, ts int64, sups ...*securehistory.Decrypted
 type historyHarness struct {
 	r      *runner
 	fake   *fakeArchive
+	store  *memStore
 	events chan Event
 }
 
@@ -207,9 +262,10 @@ func newHistoryHarness(t *testing.T) *historyHarness {
 	historyFetchDelay = 0
 	t.Cleanup(func() { historyFetchDelay = old })
 	dir := t.TempDir()
-	fake := &fakeArchive{dataDir: dir, pages: map[string][]fakePage{}}
+	store := &memStore{}
+	fake := &fakeArchive{store: store, pages: map[string][]fakePage{}}
 	r := &runner{
-		cfg: Config{DataDir: dir}, log: zerolog.Nop(), inbox: newInbox(), pins: newPins(),
+		cfg: Config{DataDir: dir}, log: zerolog.Nop(), inbox: newInbox(), pins: newPins(), store: store.save,
 		threadsLoaded: make(chan struct{}), archive: fake, identity: keys.NewKeyPair(), fbid: 1,
 	}
 	close(r.threadsLoaded)
@@ -219,7 +275,35 @@ func newHistoryHarness(t *testing.T) *historyHarness {
 	}})
 	events := make(chan Event, 256)
 	r.emit = func(e Event) { events <- e }
-	return &historyHarness{r: r, fake: fake, events: events}
+	return &historyHarness{r: r, fake: fake, store: store, events: events}
+}
+
+// restart forgets what the runner learned, as a new session would, and hands
+// it the stored item the way LightCore passes it in Config.HistoryDevice.
+// It waits for a running restore to release the runner first.
+func (h *historyHarness) restart() {
+	h.store.mu.Lock()
+	item := bytes.Clone(h.store.item)
+	h.store.mu.Unlock()
+	for {
+		h.r.mu.Lock()
+		if !h.r.history.busy {
+			h.r.history = historyRestore{stored: item}
+			h.r.mu.Unlock()
+			return
+		}
+		h.r.mu.Unlock()
+		runtime.Gosched()
+	}
+}
+
+// noFiles fails when anything was written to the data folder.
+func noFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) > 0 {
+		t.Errorf("data folder holds %v, %v", entries, err)
+	}
 }
 
 // until collects events up to and including the first history event in a
@@ -283,16 +367,16 @@ func TestRestoreHistoryEnrollsAndEmitsRestoredMessages(t *testing.T) {
 		t.Errorf("chat list = %+v", threads)
 	}
 	if !h.fake.pendingOnAdd {
-		t.Error("the enrollment was not on disk before Meta was told about it")
+		t.Error("the enrollment was not stored before Meta was told about it")
 	}
-	info, err := os.Stat(filepath.Join(h.r.cfg.DataDir, historyFile))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("history device file: %v, %v", info, err)
+	stored := h.store.stored(t)
+	if stored == nil || stored.Device.ID != "history-device" || stored.Device.Enrollment != nil || len(stored.Device.MailboxRootKey) == 0 {
+		t.Fatalf("stored device = %+v", stored)
 	}
-	stored, err := loadHistoryDevice(filepath.Join(h.r.cfg.DataDir, historyFile))
-	if err != nil || stored.ID != "history-device" || stored.Enrollment != nil {
-		t.Fatalf("stored device = %+v, %v", stored, err)
+	if !bytes.Equal(stored.Identity, h.r.identity.Pub[:]) {
+		t.Error("the stored device does not name the encryption device")
 	}
+	noFiles(t, h.r.cfg.DataDir)
 	// Only the encrypted chat is asked for.
 	if len(h.fake.fetches) != 1 || h.fake.fetches[0] != "555" {
 		t.Errorf("fetches = %v", h.fake.fetches)
@@ -314,8 +398,8 @@ func TestRestoreHistoryReportsAWrongPINWithoutRetrying(t *testing.T) {
 	if h.fake.recoverCalls != 1 || h.fake.prepareCalls != 0 || h.fake.addCalls != 0 {
 		t.Errorf("calls: recover %d, prepare %d, add %d", h.fake.recoverCalls, h.fake.prepareCalls, h.fake.addCalls)
 	}
-	if _, err := os.Stat(filepath.Join(h.r.cfg.DataDir, historyFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a wrong PIN left a history device: %v", err)
+	if h.store.saves != 0 {
+		t.Errorf("a wrong PIN stored a history device")
 	}
 
 	// The person may try again; with no attempts left Meta locks recovery.
@@ -432,20 +516,27 @@ func TestStartHistoryReportsAnAccountWithoutBackup(t *testing.T) {
 	}
 }
 
-func TestStartHistoryRestoresAgainWithTheStoredDeviceAndNoPIN(t *testing.T) {
+func TestTheNextStartRestoresWithTheStoredDeviceAndNoPIN(t *testing.T) {
 	h := newHistoryHarness(t)
-	if err := h.r.saveHistoryDevice(&securehistory.Device{ID: "history-device", BackupID: "backup"}); err != nil {
+	h.fake.pages["555"] = []fakePage{{msgs: []*securehistory.DecryptedMessage{message("a", "555", "hi", 20)}}}
+	if err := h.r.restoreHistory(context.Background(), fakePIN); err != nil {
 		t.Fatal(err)
 	}
-	h.r.setHistoryDevice(nil)
-	h.fake.pages["555"] = []fakePage{{msgs: []*securehistory.DecryptedMessage{message("a", "555", "hi", 20)}}}
+	if out := last(h.until(t)); out.State != HistoryRestored {
+		t.Fatalf("first restore = %+v", out)
+	}
+	h.restart()
+	h.fake.fetches = nil
 	h.r.startHistory(context.Background())
 	got := h.until(t)
 	if out := last(got); out.State != HistoryRestored || out.Messages != 1 {
 		t.Fatalf("outcome = %+v", out)
 	}
-	if h.fake.recoverCalls != 0 || h.fake.addCalls != 0 {
-		t.Errorf("calls: recover %d, add %d", h.fake.recoverCalls, h.fake.addCalls)
+	if h.fake.recoverCalls != 1 || h.fake.addCalls != 1 || len(h.fake.fetches) != 1 {
+		t.Errorf("calls: recover %d, add %d, fetches %v", h.fake.recoverCalls, h.fake.addCalls, h.fake.fetches)
+	}
+	if h.r.history.stored != nil {
+		t.Error("core kept the stored item after reading it")
 	}
 	if err := h.r.restoreHistory(context.Background(), fakePIN); !errors.Is(err, ErrHistoryRestored) {
 		t.Errorf("restore after start: %v", err)
@@ -458,6 +549,7 @@ func TestStartHistoryConfirmsAnInterruptedEnrollment(t *testing.T) {
 	if err := h.r.saveHistoryDevice(pending); err != nil {
 		t.Fatal(err)
 	}
+	h.restart()
 	h.r.startHistory(context.Background())
 	if out := last(h.until(t)); out.State != HistoryRestored {
 		t.Fatalf("outcome = %+v", out)
@@ -476,8 +568,8 @@ func TestARejectedEnrollmentIsDropped(t *testing.T) {
 	if out := last(h.until(t)); out.State != HistoryFailed {
 		t.Fatalf("outcome = %+v", out)
 	}
-	if _, err := os.Stat(filepath.Join(h.r.cfg.DataDir, historyFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("rejected enrollment kept: %v", err)
+	if h.store.item != nil || h.store.deletes != 1 {
+		t.Errorf("rejected enrollment kept: %d deletes", h.store.deletes)
 	}
 }
 
@@ -486,13 +578,14 @@ func TestADeletedArchiveDropsTheHistoryDevice(t *testing.T) {
 	if err := h.r.saveHistoryDevice(&securehistory.Device{ID: "history-device", BackupID: "backup"}); err != nil {
 		t.Fatal(err)
 	}
+	h.restart()
 	h.fake.fetchErr = securehistory.ErrArchiveDeleted
 	h.r.startHistory(context.Background())
 	if out := last(h.until(t)); out.State != HistoryFailed {
 		t.Fatalf("outcome = %+v", out)
 	}
-	if _, err := os.Stat(filepath.Join(h.r.cfg.DataDir, historyFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("history device kept: %v", err)
+	if h.store.item != nil {
+		t.Error("history device kept in the store")
 	}
 	if h.r.historyDevice() != nil {
 		t.Error("history device kept in memory")
@@ -535,5 +628,123 @@ func TestArchiveMessageSkipsWhatIsNotATranscriptMessage(t *testing.T) {
 	m := archiveMessage(message("a", "1", "mine", 1, archived("e", "2", 2, editOf("a", "theirs"))), "555")
 	if m == nil || m.Text != "mine" {
 		t.Errorf("edit by another sender = %+v", m)
+	}
+}
+
+func TestADamagedStoredItemIsDeletedAndThePINAskedAgain(t *testing.T) {
+	for name, item := range map[string][]byte{
+		"not JSON":  []byte("\x00garbage"),
+		"no device": []byte(`{"identity":"AAAA"}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHistoryHarness(t)
+			h.store.item = item
+			h.restart()
+			h.r.startHistory(context.Background())
+			if out := last(h.until(t)); out.State != HistoryNeedsPIN {
+				t.Fatalf("outcome = %+v", out)
+			}
+			if h.store.item != nil || h.store.deletes != 1 {
+				t.Errorf("damaged item kept: %d deletes", h.store.deletes)
+			}
+			if h.r.historyDevice() != nil || len(h.fake.fetches) != 0 {
+				t.Error("a damaged item was used")
+			}
+		})
+	}
+}
+
+func TestAStoredDeviceOfAnotherEncryptionDeviceIsDeleted(t *testing.T) {
+	h := newHistoryHarness(t)
+	if err := h.r.saveHistoryDevice(&securehistory.Device{ID: "history-device", BackupID: "backup"}); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	h.r.identity = keys.NewKeyPair() // e2ee.db was deleted and a new device registered
+	h.r.startHistory(context.Background())
+	if out := last(h.until(t)); out.State != HistoryNeedsPIN {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if h.store.item != nil || len(h.fake.fetches) != 0 {
+		t.Errorf("item kept (%v) or used (%v)", h.store.item != nil, h.fake.fetches)
+	}
+}
+
+func TestAnUnreadableStoredItemRefusesARestore(t *testing.T) {
+	h := newHistoryHarness(t)
+	h.r.cfg.HistoryDeviceError = "User interaction is not allowed."
+	h.r.startHistory(context.Background())
+	got := h.until(t)
+	if out := last(got); out.State != HistoryFailed || got[len(got)-1].Error == "" {
+		t.Fatalf("outcome = %+v", got[len(got)-1])
+	}
+	if err := h.r.restoreHistory(context.Background(), fakePIN); !errors.Is(err, ErrHistoryDeviceUnreadable) {
+		t.Errorf("restore: %v", err)
+	}
+	if h.fake.recoverCalls != 0 || h.store.saves != 0 || h.store.deletes != 0 {
+		t.Errorf("calls: recover %d, saves %d, deletes %d", h.fake.recoverCalls, h.store.saves, h.store.deletes)
+	}
+}
+
+func TestAStoreThatFailsStopsTheRestoreBeforeMetaHearsOfTheDevice(t *testing.T) {
+	h := newHistoryHarness(t)
+	h.store.err = errors.New("keychain says no")
+	if err := h.r.restoreHistory(context.Background(), fakePIN); err != nil {
+		t.Fatal(err)
+	}
+	if out := last(h.until(t)); out.State != HistoryFailed {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if h.fake.addCalls != 0 {
+		t.Error("Meta was told about a device that was not stored")
+	}
+
+	// Without a store at all, the same.
+	h.r.store = nil
+	if err := h.r.restoreHistory(context.Background(), fakePIN); err != nil {
+		t.Fatal(err)
+	}
+	if out := last(h.until(t)); out.State != HistoryFailed || h.fake.addCalls != 0 {
+		t.Fatalf("outcome = %+v, add calls %d", out, h.fake.addCalls)
+	}
+}
+
+func TestALegacyHistoryFileMovesIntoTheStore(t *testing.T) {
+	h := newHistoryHarness(t)
+	path := filepath.Join(h.r.cfg.DataDir, legacyHistoryFile)
+	legacy, err := json.Marshal(&securehistory.Device{ID: "history-device", BackupID: "backup", MailboxRootKey: []byte{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.fake.pages["555"] = []fakePage{{msgs: []*securehistory.DecryptedMessage{message("a", "555", "hi", 20)}}}
+	h.r.startHistory(context.Background())
+	if out := last(h.until(t)); out.State != HistoryRestored || out.Messages != 1 {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if stored := h.store.stored(t); stored == nil || stored.Device.ID != "history-device" || !bytes.Equal(stored.Identity, h.r.identity.Pub[:]) {
+		t.Fatalf("stored = %+v", stored)
+	}
+	noFiles(t, h.r.cfg.DataDir)
+	if h.fake.recoverCalls != 0 || h.fake.addCalls != 0 {
+		t.Errorf("calls: recover %d, add %d", h.fake.recoverCalls, h.fake.addCalls)
+	}
+}
+
+func TestALegacyHistoryFileStaysWhenTheStoreRefusesIt(t *testing.T) {
+	h := newHistoryHarness(t)
+	path := filepath.Join(h.r.cfg.DataDir, legacyHistoryFile)
+	if err := os.WriteFile(path, []byte(`{"id":"history-device","backup_id":"backup"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.store.err = errors.New("keychain says no")
+	h.r.startHistory(context.Background())
+	if out := last(h.until(t)); out.State != HistoryFailed {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the legacy file is gone: %v", err)
 	}
 }

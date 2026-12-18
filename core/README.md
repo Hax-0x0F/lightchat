@@ -31,8 +31,11 @@ encrypted chats connect, then `restoring` and `restored`, or `wrong_pin`, `pin_l
 `failed`. A wrong PIN is reported and never tried again, since Meta locks recovery after a few attempts:
 `wrong_pin` carries the number left when Meta gives it, and `pin_limit` means none are left.
 
-The history device is kept in `history.json` in the data folder, mode 600, and later starts fetch the
-history again with it, without the PIN ([ADR 0007](../docs/adr/0007-keep-the-history-device-next-to-the-encryption-device-store.md)).
+Core keeps no keys of the history device itself: `Start` takes a `HistoryStore` that saves the item, and
+`Config.HistoryDevice` brings it back at the next start, so later starts fetch the history again without
+the PIN. LightCore keeps the item in the Keychain ([ADR 0007](../docs/adr/0007-keep-the-history-device-in-the-keychain.md)).
+Without a store, a restore fails before Meta hears of a device. Core moves a `history.json` left by an
+earlier build into the store once and deletes it.
 Core never logs or stores the PIN or the recovery code. `Config.NoNewDevice` makes a session fail instead
 of registering a new encryption device, so live checks use the device the spike registered. How the flow
 works upstream: [finding](../docs/findings/messagix.md#restoring-encrypted-history-needs-a-history-device-on-the-account).

@@ -9,7 +9,7 @@ import (
 )
 
 func TestStartRefusesMissingCookies(t *testing.T) {
-	_, err := Start(Config{Cookies: map[string]string{"c_user": "1"}}, func(Event) {})
+	_, err := Start(Config{Cookies: map[string]string{"c_user": "1"}}, func(Event) {}, nil)
 	if err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("want a missing-cookies error, got %v", err)
 	}
@@ -17,7 +17,7 @@ func TestStartRefusesMissingCookies(t *testing.T) {
 
 func TestStartRefusesE2EEWithoutDataDir(t *testing.T) {
 	cookies := map[string]string{"c_user": "1", "xs": "x", "datr": "d"}
-	_, err := Start(Config{Cookies: cookies, E2EE: true}, func(Event) {})
+	_, err := Start(Config{Cookies: cookies, E2EE: true}, func(Event) {}, nil)
 	if err == nil || !strings.Contains(err.Error(), "data_dir") {
 		t.Fatalf("want a data_dir error, got %v", err)
 	}
@@ -103,5 +103,16 @@ func TestHistoryEventJSONContract(t *testing.T) {
 		`{"type":"message","message":{"id":"7","thread_id":"555","sender_id":"1","text":"old","timestamp_ms":1766052466000,"encrypted":true,"history":true}}]`
 	if string(got) != want {
 		t.Fatalf("JSON contract changed:\n got %s\nwant %s", got, want)
+	}
+}
+
+// LightCore sends the stored history device as base64, the way Swift encodes Data.
+func TestConfigReadsTheHistoryDeviceFromTheAppsJSON(t *testing.T) {
+	var cfg Config
+	if err := json.Unmarshal([]byte(`{"history_device":"aXRlbQ==","history_device_error":"locked"}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if string(cfg.HistoryDevice) != "item" || cfg.HistoryDeviceError != "locked" {
+		t.Fatalf("cfg = %q, %q", cfg.HistoryDevice, cfg.HistoryDeviceError)
 	}
 }
