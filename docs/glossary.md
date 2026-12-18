@@ -56,7 +56,7 @@ For example (examples in code blocks are not rules):
 
 ### Preview
 
-- **Status:** not shown
-- **Is:** the one-line summary of a chat's last message in the chat list: its text, or a kind such as
+- **Status:** in use
+- **Is:** the one- or two-line summary of a chat's last message in the chat list: its text, or a kind such as
   attachment, and its sender.
 - **Is not:** Meta's snippet, which is one source of a preview.
