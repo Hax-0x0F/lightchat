@@ -1,0 +1,27 @@
+# Version updates for the Go module and the pinned GitHub Actions.
+# mautrix-meta and the modules it pins (whatsmeow, mautrix) move only through
+# scripts/update-messagix.sh, which copies its replace directives (ADR 0006).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /core
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: go.mau.fi/*
+      - dependency-name: maunium.net/go/mautrix
+    groups:
+      go:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

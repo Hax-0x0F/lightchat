@@ -1,1 +1,4 @@
 *.xcstrings merge=xcstrings
+# Managed baseline checks and agent tooling, not the app: keep them out of the language bar.
+.baseline/** linguist-vendored
+.pi/** linguist-vendored
