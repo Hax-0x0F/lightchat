@@ -15,15 +15,8 @@ struct ChatView: View {
                 ContentUnavailableView("No New Messages", systemImage: "text.bubble",
                                        description: Text("Messages that arrive while Lightchat runs appear here."))
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(messages) { message in
-                            Bubble(message: message, own: model.isOwn(message))
-                        }
-                    }
-                    .padding()
-                }
-                .defaultScrollAnchor(.bottom)
+                Transcript(messages: messages)
+                    .id(chat.id)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
