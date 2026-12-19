@@ -28,6 +28,11 @@ struct MainView: View {
             SignInView()
                 .interactiveDismissDisabled()
         }
+        // The encrypted chats PIN sheet. Settings and the history events set the
+        // flag; the sheet sits on the main window, which Settings brings forward.
+        .sheet(isPresented: $model.isPINSheetPresented) {
+            HistoryPINSheet()
+        }
         .onAppear { model.remember(openWindow) }
     }
 

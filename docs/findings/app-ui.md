@@ -79,3 +79,33 @@ build has neither the data nor the argument. Use it for screenshots and journeys
 
 - Evidence: `mac.py tree` of the demo window; one shot per argument, 2026-12-18.
 - Confidence: likely (2026-12-18). Each was tried once on macOS 27.
+
+## `-demoHistory` shows the encrypted chats PIN sheet in each state
+
+`Lightchat -demo -demoHistory <state>` feeds one history event into the demo model, so the PIN sheet and the
+Settings status show without a session or a PIN. States: `needs_pin`, `wrong_pin` (two attempts left),
+`restoring`, `restored`, `pin_limit`, `unavailable`, `failed`. A state that follows a submitted PIN opens the sheet
+at once. The demo forgets an earlier Not Now at launch. The code is Debug only, like `-demo`.
+
+- Evidence: demo builds launched with `mac.py launch`; the accessibility tree listed the sheet, its field and
+  buttons, 2026-12-19. Screenshots: `work/screens/pin-prompt/` in the main checkout.
+- Confidence: confirmed (2026-12-19) for the sheet, Not Now and the way back from Settings. A real `needs_pin`
+  from core was not run here.
+
+## Settings needs a window ID for a screenshot
+
+`mac.py shot` always captures the app's first window, whatever NAME says. A sheet is inside the main window's
+shot. The Settings window needs a capture of one window by its ID, which `mac.py windows` lists.
+
+- Evidence: `shot PID "Lightchat Settings"` returned the main window, 2026-12-19.
+- Confidence: confirmed (2026-12-19).
+
+## The app's unit tests run inside the app
+
+`LightchatTests` has the app as its host, so the app starts first and builds its own `AppModel`. Without a guard that
+model would read the Keychain and start the owner's session. `AppModel` skips both when `XCTestConfigurationFilePath`
+or `XCTestBundlePath` is set, and a test checks that the guard sees the run. Tests build their own models with a
+private `UserDefaults` suite and a fake session.
+
+- Evidence: 10 tests passed through Xcode's test action, 2026-12-19; the guard assertion was added after that run.
+- Confidence: likely (2026-12-19). Which of the two variables Xcode sets was not checked; either one is enough.

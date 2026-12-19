@@ -93,9 +93,10 @@ for await event in session.events {
         } else {
             print(t, "message in \(m.encrypted ? "encrypted" : "plain") chat\(m.undecryptable ? ", undecryptable" : "")")
         }
-    case .unknown:
+    case .unknown: print(t, "unknown event")
+    case .history:
         guard let h = event.history else {
-            print(t, "unknown event")
+            print(t, "history event without a state")
             continue
         }
         switch h.state {

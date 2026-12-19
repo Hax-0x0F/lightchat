@@ -9,9 +9,8 @@ public struct Event: Decodable, Sendable, Equatable {
         case threads
         case message
         case unpinned
-        // A "history" event decodes as `.unknown` with `history` set: a new
-        // case would break the app's exhaustive switch, so the app task adds
-        // it together with the PIN prompt.
+        /// Where restoring encrypted history stands; `history` says how.
+        case history
         case connected
         case encryptedConnected = "encrypted_connected"
         case disconnected
@@ -27,8 +26,7 @@ public struct Event: Decodable, Sendable, Equatable {
     public let message: Message?
     /// The chat an `.unpinned` event is about.
     public let threadID: String?
-    /// Where restoring encrypted history stands, set for a "history" event,
-    /// which decodes as `.unknown` for now.
+    /// Where restoring encrypted history stands, set for a `.history` event.
     public let history: HistoryStatus?
     /// The reason of an `.error` event, or of a "history" event that failed.
     public let error: String?

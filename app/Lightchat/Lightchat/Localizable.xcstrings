@@ -387,6 +387,313 @@
           }
         }
       }
+    },
+    "Encrypted chats PIN" : {
+      "comment" : "Interface name of the history PIN (docs/glossary.md): title of the sheet, label in Settings and of the field.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN czatów szyfrowanych"
+          }
+        }
+      }
+    },
+    "Encrypted Chats" : {
+      "comment" : "Settings section header above the PIN status and its button.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czaty szyfrowane"
+          }
+        }
+      }
+    },
+    "Enter PIN…" : {
+      "comment" : "Settings button that opens the encrypted chats PIN sheet again.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz PIN…"
+          }
+        }
+      }
+    },
+    "PIN" : {
+      "comment" : "Placeholder of the secure field in the PIN sheet.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN"
+          }
+        }
+      }
+    },
+    "Restore" : {
+      "comment" : "Default button of the PIN sheet: sends the PIN and restores older encrypted messages.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywróć"
+          }
+        }
+      }
+    },
+    "Not Now" : {
+      "comment" : "Button of the PIN sheet that skips the PIN; Settings can open the sheet again.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie teraz"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "comment" : "Button of the PIN sheet while messages are being restored; the restore goes on.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknij"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Restoring messages…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywracanie wiadomości…"
+          }
+        }
+      }
+    },
+    "Enter the six-digit PIN you set in Messenger for encrypted chats. Lightchat can then show messages sent before it was added to your account. It sends the PIN to Meta once and does not keep it." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz sześciocyfrowy PIN ustawiony w Messengerze dla czatów szyfrowanych. Lightchat pokaże wtedy wiadomości wysłane, zanim został dodany do Twojego konta. Wysyła PIN do Mety jeden raz i go nie zapisuje."
+          }
+        }
+      }
+    },
+    "Wrong PIN. Meta limits the number of attempts." : {
+      "comment" : "Shown after a wrong PIN when Meta does not say how many attempts are left.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Błędny PIN. Meta ogranicza liczbę prób."
+          }
+        }
+      }
+    },
+    "Wrong PIN. %lld attempts left." : {
+      "comment" : "Shown under the PIN field after Meta rejected the PIN; the number is how many attempts Meta still allows.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Wrong PIN. %lld attempt left."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Wrong PIN. %lld attempts left."
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Błędny PIN. Pozostała %lld próba."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Błędny PIN. Pozostały %lld próby."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Błędny PIN. Pozostało %lld prób."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Błędny PIN. Pozostało %lld próby."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "No attempts left" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak prób"
+          }
+        }
+      }
+    },
+    "Older messages are not available" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starsze wiadomości są niedostępne"
+          }
+        }
+      }
+    },
+    "Restoring failed" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywracanie nie powiodło się"
+          }
+        }
+      }
+    },
+    "Meta accepts no more attempts, so Lightchat cannot restore older encrypted messages now." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meta nie przyjmuje już kolejnych prób, więc Lightchat nie może teraz przywrócić starszych wiadomości szyfrowanych."
+          }
+        }
+      }
+    },
+    "This account has no PIN backup for encrypted chats, or Meta does not offer it to Lightchat. Messages sent before Lightchat was added stay hidden." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To konto nie ma kopii zapasowej czatów szyfrowanych chronionej PIN-em albo Meta nie udostępnia jej Lightchatowi. Wiadomości wysłane przed dodaniem Lightchata pozostaną ukryte."
+          }
+        }
+      }
+    },
+    "Something went wrong while restoring older messages. Lightchat does not try the PIN again on its own." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coś poszło nie tak przy przywracaniu starszych wiadomości. Lightchat nie próbuje ponownie wpisać PIN-u sam z siebie."
+          }
+        }
+      }
+    },
+    "The PIN you set in Messenger lets Lightchat show encrypted messages sent before it was added to your account." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN ustawiony w Messengerze pozwala Lightchatowi pokazać wiadomości szyfrowane wysłane, zanim został dodany do Twojego konta."
+          }
+        }
+      }
+    },
+    "Not asked yet" : {
+      "comment" : "Status next to the encrypted chats PIN in Settings.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeszcze nie pytano"
+          }
+        }
+      }
+    },
+    "Not entered" : {
+      "comment" : "Status next to the encrypted chats PIN in Settings.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie wpisano"
+          }
+        }
+      }
+    },
+    "Wrong PIN" : {
+      "comment" : "Status next to the encrypted chats PIN in Settings.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Błędny PIN"
+          }
+        }
+      }
+    },
+    "Restoring…" : {
+      "comment" : "Status next to the encrypted chats PIN in Settings.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywracanie…"
+          }
+        }
+      }
+    },
+    "Restored" : {
+      "comment" : "Status next to the encrypted chats PIN in Settings.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywrócono"
+          }
+        }
+      }
+    },
+    "Not available" : {
+      "comment" : "Status next to the encrypted chats PIN in Settings.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niedostępne"
+          }
+        }
+      }
     }
   },
   "version" : "1.3"

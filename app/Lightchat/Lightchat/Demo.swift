@@ -97,6 +97,22 @@ enum Demo {
             unread: ["demo-anna": 2, "demo-family": 1])
     }
 
+    /// The history event for `-demoHistory <state>`: needs_pin, wrong_pin, restoring,
+    /// restored, pin_limit, unavailable or failed. Nil without the argument or for
+    /// a state the demo does not know. The numbers are invented.
+    static func historyEvent(arguments: [String]) -> Event? {
+        guard let flag = arguments.firstIndex(of: "-demoHistory"), arguments.indices.contains(flag + 1) else { return nil }
+        let state = arguments[flag + 1]
+        var history: [String: Any] = ["state": state]
+        switch state {
+        case "needs_pin", "restoring", "pin_limit", "unavailable", "failed": break
+        case "wrong_pin": history["attempts_remaining"] = 2
+        case "restored": history["chats"] = 3; history["messages"] = 120
+        default: return nil
+        }
+        return decode(Event.self, ["type": "history", "history": history])
+    }
+
     // MARK: Builders
     //
     // LightCore's types decode from the core's JSON and have no other initialiser,
