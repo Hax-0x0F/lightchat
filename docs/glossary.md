@@ -83,3 +83,12 @@ For example (examples in code blocks are not rules):
 - **Is:** the entry Lightchat adds to the account's encrypted backup after the history PIN is accepted; its keys
   are in the Keychain and let core read the encrypted message archive.
 - **Is not:** an encryption device: it sends and receives nothing.
+
+### Restore
+
+- **Status:** in use
+- **Is:** bringing back messages sent before Lightchat's encryption device existed, after the history PIN was
+  accepted. The sheet's default button and the status in Settings say it.
+- **Is not:** a restore of Lightchat's own data, or a recovery code.
+- **Avoid:** import
+- **PL:** przywróć

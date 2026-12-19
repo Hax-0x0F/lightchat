@@ -85,8 +85,7 @@ let historyContractJSON = #"""
 
 @Test func decodesTheHistoryEventContract() throws {
     let events = try JSONDecoder().decode([Event].self, from: Data(historyContractJSON.utf8))
-    // A history event is `.unknown` until the app handles it; see Event.Kind.
-    #expect(events.map(\.kind) == [.unknown, .unknown, .unknown, .message])
+    #expect(events.map(\.kind) == [.history, .history, .history, .message])
     #expect(events[0].history?.state == .needsPIN)
     #expect(events[0].history?.attemptsRemaining == nil)
     #expect(events[1].history?.state == .wrongPIN)
@@ -101,6 +100,7 @@ let historyContractJSON = #"""
 
 @Test func decodesHistoryStatesFromTheFutureAndPlainMessages() throws {
     let event = try JSONDecoder().decode(Event.self, from: Data(#"{"type":"history","history":{"state":"from_the_future"}}"#.utf8))
+    #expect(event.kind == .history)
     #expect(event.history?.state == .unknown)
     let live = try JSONDecoder().decode(Event.self, from: Data(
         #"{"type":"message","message":{"id":"m","thread_id":"7","sender_id":"1","text":"x","timestamp_ms":1,"encrypted":true}}"#.utf8))

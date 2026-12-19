@@ -22,10 +22,9 @@ message comes back later on `events` with the same `id`, so key messages by `id`
 
 `restoreHistory(pin:)` starts restoring encrypted history and returns at once; it throws
 `RestoreHistoryError` only when it cannot start, such as for a PIN that is not six digits. The outcome
-arrives on `events` as an event whose `history` holds a `HistoryStatus`; its kind is `.unknown` until the
-app handles it, because a new `Event.Kind` case would break the app's exhaustive switch. Restored messages
-arrive as `.message` with `history` set, so they can be kept out of unread counts and notifications. Show the PIN prompt when the
-state is `.needsPIN`; after `.wrongPIN`, ask the person again rather than resending. The interface calls the
+arrives on `events` as a `.history` event whose `history` holds a `HistoryStatus`. Restored messages
+arrive as `.message` with `history` set, so they can be kept out of unread counts and notifications. Show the
+PIN prompt when the state is `.needsPIN`; after `.wrongPIN`, ask the person again rather than resending. The interface calls the
 history PIN "Encrypted chats PIN" ([glossary](../../docs/glossary.md#history-pin)). Details:
 [core/README.md](../../core/README.md#encrypted-history).
 

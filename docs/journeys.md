@@ -24,7 +24,18 @@ The check stops at the sheet. It never signs in.
 2. The sheet cannot be dismissed with Escape or a click outside. The only controls are the button and the menu
    bar (quit, settings).
 
-Not run: the web view after the button, and a completed sign-in. Both need the real account.
+3. Launch with `-demo -demoHistory needs_pin`: the step after a completed sign-in, when the account has an
+   encrypted backup. A sheet titled "Encrypted chats PIN" explains in one paragraph what the PIN is for and
+   that it goes to Meta once and is not kept. It has a secure field, "Not Now" and "Restore". Restore stays
+   disabled until six digits are in the field, and the field takes digits only.
+4. Press "Not Now". The sheet closes and the chat list stays usable. Open Settings (Command-Comma): the
+   "Encrypted Chats" section says "Not entered", and "Enter PIN…" brings the sheet back over the main window.
+5. Launch with `-demoHistory wrong_pin`: the sheet shows "Wrong PIN. 2 attempts left." in red under the empty
+   field. With `-demoHistory pin_limit`, `unavailable` or `failed` it shows what happened and one button, "OK",
+   and Settings no longer offers "Enter PIN…". `restoring` shows a spinner and "Close".
+
+Not run: the web view after the button, a completed sign-in, and a real PIN. They need the real account; the
+owner runs that step.
 
 ## 2. Chat list
 
