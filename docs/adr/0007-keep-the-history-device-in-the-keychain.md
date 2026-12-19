@@ -1,7 +1,7 @@
 # 0007: Keep the history device in the Keychain
 
-- Status: proposed
-- Date: 2026-12-18
+- Status: accepted
+- Date: 2026-12-19
 
 ## Context
 
