@@ -20,12 +20,12 @@ The app exists because the Messenger web page takes about 1.1 GB in the backgrou
 - In the first version: text, end-to-end encrypted chats from the start, notifications with quick reply,
   photos and videos (view and send), reactions and replies, playback of voice messages (recording later),
   stickers and GIFs, search, editing and unsending, typing indicators and read receipts.
-- Read receipts and the typing indicator are sent by default; Settings can turn off each one separately.
+- Read receipts and the typing indicator are sent by default. Settings can turn off each one separately.
 
 ## Consequences
 
-- The first version is large; the roadmap orders it so that a usable chat comes before the rest.
+- The first version is large. The roadmap orders it so that a usable chat comes before the rest.
 - Search over encrypted chats needs a local copy of the history (ADR 0004).
 - Features Messenger renders from Meta's server templates (polls, business templates) are shown simplified
   or not at all when native rendering would cost too much.
-- Calls stay out; the user keeps another client for them.
+- Calls stay out. The user keeps another client for them.

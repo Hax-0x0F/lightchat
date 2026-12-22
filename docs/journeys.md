@@ -34,7 +34,7 @@ The check stops at the sheet. It never signs in.
    field. With `-demoHistory pin_limit`, `unavailable` or `failed` it shows what happened and one button, "OK",
    and Settings no longer offers "Enter PIN…". `restoring` shows a spinner and "Close".
 
-Not run: the web view after the button, a completed sign-in, and a real PIN. They need the real account; the
+Not run: the web view after the button, a completed sign-in, and a real PIN. They need the real account. The
 owner runs that step.
 
 ## 2. Chat list
@@ -59,11 +59,11 @@ Goal: a person reads a chat, sees who wrote what, and finds the field to answer 
    messages far apart, with the day when it changes. Other senders' bubbles lead and carry the sender's name above
    the first bubble of a run. Your bubbles trail in the accent colour.
 2. Scroll up in the transcript. Messages move under the bottom field only. No bubble shows through the pinned
-   bar; the transcript is cut at the bar's lower edge.
+   bar. The transcript is cut at the bar's lower edge.
 3. Select "Anna Kowalska" (1:1). The title has no subtitle and no sender names appear.
 4. Type a draft of several lines into the field. The field grows to six lines at most, the last message stays
    in view and the transcript does not jump. The check never sends it.
 5. Select "Family" (no messages since launch). The pane shows "No New Messages" with a hint, and the field is
    still there.
 
-The field has no send button: Return sends. A person learns this by trying; nothing on screen says it.
+The field has no send button: Return sends. A person learns this by trying. Nothing on screen says it.

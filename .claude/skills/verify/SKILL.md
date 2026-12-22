@@ -24,7 +24,7 @@ fails at random stops being run.
    Leave out `CODE_SIGNING_ALLOWED=NO`. With `app/Lightchat/Config/Signing.local.xcconfig` present the build is
    signed, so a session run does not show a Keychain prompt on the user's screen. Without that file the build
    is ad-hoc. Then use `-demo` only, because a session run would ask for Keychain access. The Xcode MCP
-   `BuildProject` may fail on this project with "Workspace may be closing"; `xcodebuild` works.
+   `BuildProject` may fail on this project with "Workspace may be closing". `xcodebuild` works.
 
 2. Start the app and wait for its window:
 

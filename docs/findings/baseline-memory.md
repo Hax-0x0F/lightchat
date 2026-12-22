@@ -8,7 +8,7 @@ Chatpane 3.4.1, running about 8 hours with its window hidden, used 1290 MB in to
 content process 1148 MB (787 MB of it WebKit Malloc, mostly the page's JavaScript heap), the app 78 MB,
 WebKit GPU 46 MB, WebKit Networking 18 MB.
 
-- Evidence: `footprint -p` on each process, 2026-12-18; helper processes matched to Chatpane by the files
+- Evidence: `footprint -p` on each process, 2026-12-18. Helper processes matched to Chatpane by the files
   they hold open.
 - Confidence: confirmed (2026-12-18). The size right after a fresh start is unknown, so how much of this is
   growth over time and how much is the page's settled size is not yet known.
@@ -29,4 +29,4 @@ protocol layer alone, without any interface.
 
 - Evidence: `swift run lightcore-probe 60` in `swift/LightCore`, footprint from `proc_pid_rusage`
   (`ri_phys_footprint`, the number Activity Monitor shows), 2026-12-18.
-- Confidence: confirmed (2026-12-18) for one minute; growth over hours is not yet measured.
+- Confidence: confirmed (2026-12-18) for one minute. Growth over hours is not yet measured.

@@ -9,7 +9,7 @@ First usable version: read and write text in every chat of one Messenger account
 
 ### Added
 
-- Sign in through Facebook's web page; the session stays in the Keychain.
+- Sign in through Facebook's web page. The session stays in the Keychain.
 - Every chat in the sidebar, encrypted ones included, with names, the last-message preview, time and
   unread count. The Dock icon shows the total unread count.
 - Send and receive text in plain and end-to-end encrypted chats.
@@ -17,7 +17,7 @@ First usable version: read and write text in every chat of one Messenger account
 - Group chats show the sender of each run of messages and the participant count under the title.
 - Times between messages and own messages set apart.
 - English and Polish interface.
-- Closing the window keeps the app running; the Dock icon brings it back.
+- Closing the window keeps the app running. The Dock icon brings it back.
 
 ### Fixed
 
@@ -27,6 +27,6 @@ First usable version: read and write text in every chat of one Messenger account
 
 ### Known limits
 
-- Encrypted chats show only messages that arrive while the app runs; older history comes in v0.2.
+- Encrypted chats show only messages that arrive while the app runs. Older history comes in v0.2.
 - Messages live in memory only and are gone after a restart.
 - Attachments show as a placeholder.

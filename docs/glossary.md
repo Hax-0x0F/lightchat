@@ -3,18 +3,18 @@
 One word for each idea, in docs, code and interface text. Add a term here before you use a new one. When the
 list grows, split it into pages under `docs/glossary/` linked from this file, one per area, with the same entries.
 `.baseline/check_repo.py` fails when an interface string or a product doc (`docs/`, READMEs) uses a word
-that an entry lists under Avoid; a Markdown line that must quote one carries the comment `<!-- glossary: allow -->`.
+that an entry lists under Avoid. A Markdown line that must quote one carries the comment `<!-- glossary: allow -->`.
 
 Each entry is a third-level heading with these lines:
 
 - **Status:** decided (the user chose it), in use (the docs use it consistently), undecided (the user
-  chooses; use the English term and report it) or not shown (the interface never names it).
+  chooses, so use the English term and report it) or not shown (the interface never names it).
 - **Is:** what the term means.
 - **Is not:** what it is easily confused with.
 - **Avoid:** English words that must not stand for it, comma-separated. They are checked in the docs and
   in the English interface strings.
 - **Avoid (pl):** the same for one interface language, named by its code (`pl`, `de`, `pt-BR`). They are
-  checked only in that language's interface strings; a rule for `pl` also covers `pl-PL`.
+  checked only in that language's interface strings. A rule for `pl` also covers `pl-PL`.
 - Optional: the term in each interface language, such as **PL:**.
 
 For example (examples in code blocks are not rules):
@@ -63,7 +63,7 @@ For example (examples in code blocks are not rules):
 
 ### History PIN
 
-- **Status:** decided (2026-12-18): docs and code say history PIN; the interface says Encrypted chats PIN.
+- **Status:** decided (2026-12-18): docs and code say history PIN. The interface says Encrypted chats PIN.
 - **Interface:** Encrypted chats PIN
 - **PL:** PIN czatów szyfrowanych
 - **Is:** the six-digit PIN the account owner set in Messenger to protect the end-to-end encrypted backup.
@@ -74,13 +74,13 @@ For example (examples in code blocks are not rules):
 ### Encryption device
 
 - **Status:** in use
-- **Is:** the end-to-end encryption device Lightchat registers on the account; its keys are in `e2ee.db`.
+- **Is:** the end-to-end encryption device Lightchat registers on the account. Its keys are in `e2ee.db`.
 - **Is not:** a history device, or the Mac itself.
 
 ### History device
 
 - **Status:** not shown
-- **Is:** the entry Lightchat adds to the account's encrypted backup after the history PIN is accepted; its keys
+- **Is:** the entry Lightchat adds to the account's encrypted backup after the history PIN is accepted. Its keys
   are in the Keychain and let core read the encrypted message archive.
 - **Is not:** an encryption device: it sends and receives nothing.
 
