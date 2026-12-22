@@ -1,0 +1,95 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.21961,0.77647,0.75294,1.00000",
+      "srgb:0.05490,0.43137,0.54902,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "feather",
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.05490,0.43137,0.54902,1.00000"
+              }
+            }
+          ],
+          "image-name": "vein.svg",
+          "name": "vein"
+        },
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.86667,0.96863,0.95686,1.00000"
+              }
+            }
+          ],
+          "image-name": "quill.svg",
+          "name": "quill"
+        },
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,1.00000,1.00000,1.00000",
+                  "srgb:0.80392,0.93725,0.92549,1.00000"
+                ]
+              }
+            }
+          ],
+          "image-name": "feather.svg",
+          "name": "feather"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.2
+      }
+    },
+    {
+      "name": "bubble",
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.18431,0.70196,0.69020,1.00000",
+                  "srgb:0.04706,0.36078,0.47059,1.00000"
+                ]
+              }
+            }
+          ],
+          "image-name": "bubble.svg",
+          "name": "bubble"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.35
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
