@@ -8,7 +8,7 @@ Last reviewed: 2026-12-18
 
 A native macOS 27 client for one Messenger account that stays under about 150 MB while it runs in the
 background, instead of the 1.1 GB the Messenger web page takes in a WebKit wrapper
-([findings](findings/baseline-memory.md)). The protocol comes from `messagix` in mautrix-meta; this repo
+([findings](findings/baseline-memory.md)). The protocol comes from `messagix` in mautrix-meta. This repo
 owns the SwiftUI app and the bridge to it. The spike showed that the account works through `messagix`,
 encrypted chats included ([findings](findings/messagix.md#the-owners-account-works-through-messagix-encrypted-chats-included)),
 and the Swift bridge holds about 20 MB ([findings](findings/baseline-memory.md)). Scope of the first version: [ADR 0003](adr/0003-scope-of-the-first-version.md).

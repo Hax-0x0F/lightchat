@@ -10,21 +10,21 @@ swift run lightcore-probe 60                # live check with the spike's login;
 swift run lightcore-probe --history-pin     # also restore encrypted history; asks for the history PIN
 ```
 
-`Session(configuration:)` starts a session and returns at once; `events` delivers `Event`s until
+`Session(configuration:)` starts a session and returns at once. `events` delivers `Event`s until
 `.stopped`, which is always last. `stop()` disconnects and returns after the last event. The JSON between
-Go and Swift is defined in `core/session/event.go`; `TestEventJSONContract` there and
+Go and Swift is defined in `core/session/event.go`. `TestEventJSONContract` there and
 `decodesTheCoreEventContract` here decode the same text, so a change on one side fails a test.
 
 `send(_:to:)` sends a text message to a chat and returns it once Meta confirms it. Plain chats go through
-a messagix socket task, encrypted ones through the encryption client; core picks by the chat. The same
+a messagix socket task, encrypted ones through the encryption client. Core picks by the chat. The same
 message comes back later on `events` with the same `id`, so key messages by `id` to show it once.
 `spike` and `lightcore-probe` never send.
 
-`restoreHistory(pin:)` starts restoring encrypted history and returns at once; it throws
+`restoreHistory(pin:)` starts restoring encrypted history and returns at once. It throws
 `RestoreHistoryError` only when it cannot start, such as for a PIN that is not six digits. The outcome
 arrives on `events` as a `.history` event whose `history` holds a `HistoryStatus`. Restored messages
 arrive as `.message` with `history` set, so they can be kept out of unread counts and notifications. Show the
-PIN prompt when the state is `.needsPIN`; after `.wrongPIN`, ask the person again rather than resending. The interface calls the
+PIN prompt when the state is `.needsPIN`. After `.wrongPIN`, ask the person again rather than resending. The interface calls the
 history PIN "Encrypted chats PIN" ([glossary](../../docs/glossary.md#history-pin)). Details:
 [core/README.md](../../core/README.md#encrypted-history).
 
@@ -42,5 +42,5 @@ service `lightcore-probe.history-device`, apart from the app, so a second run re
 Expect macOS to ask whether `lightcore-probe` may use that item on the first run after each rebuild: the
 binary is signed ad hoc and the item trusts the binary that created it (not yet observed). To start over, delete the item: `security delete-generic-password -s lightcore-probe.history-device`.
 
-The library is Apple silicon only and needs macOS 27. It is about 56 MB as a static archive; the linked
+The library is Apple silicon only and needs macOS 27. It is about 56 MB as a static archive. The linked
 app takes only what it uses.

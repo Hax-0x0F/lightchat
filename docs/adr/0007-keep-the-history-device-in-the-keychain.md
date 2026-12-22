@@ -19,7 +19,7 @@ no Keychain code, and the encryption device's own keys are still in `e2ee.db`.
 
 ## Decision
 
-LightCore owns the Keychain item; core never touches the Keychain or a file for the history device. The
+LightCore owns the Keychain item. Core never touches the Keychain or a file for the history device. The
 item is one generic password per Facebook account (`c_user`) in the login Keychain, service
 `<bundle ID>.history-device` in the app, with the same attributes as the app's `SessionStore`.
 
@@ -42,7 +42,7 @@ A callback instead of an event, because core has to know the item was saved befo
 and an event has no answer. It also keeps key material out of the event stream the app reads.
 
 An earlier build of this branch kept the device in `history.json` beside `e2ee.db`. Core moves such a file
-into the Keychain once at start and deletes it; when the save fails, the file stays for the next start. No
+into the Keychain once at start and deletes it. When the save fails, the file stays for the next start. No
 real copy of the file is known to exist.
 
 While no history database exists (#4), core fetches one page of 50 messages per encrypted chat again at each
@@ -57,7 +57,7 @@ start with the stored device, without the PIN, and passes the messages on withou
   `e2ee.db` are still a file: moving them is the rest of ADR 0004.
 - Builds signed ad hoc, such as `swift run lightcore-probe`, are expected to get a Keychain prompt when a
   rebuilt binary first reads the item, because the item trusts the binary that created it. This is not yet
-  observed; the test binary that creates and reads its own items gets no prompt.
+  observed. The test binary that creates and reads its own items gets no prompt.
 - The item travels through memory as base64 in the start configuration and as bytes in the callback.
   Neither is written to a file or logged.
 - Each start costs one archive request per encrypted chat, spaced one second apart. The history database

@@ -16,5 +16,5 @@ sharing it later needs no relicensing.
 ## Consequences
 
 - No obligation while the app stays personal.
-- Sharing it means publishing the source; a closed build for others is not possible.
+- Sharing it means publishing the source. A closed build for others is not possible.
 - Revisit if the protocol layer is ever replaced by code under another license.

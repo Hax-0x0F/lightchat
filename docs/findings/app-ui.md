@@ -43,7 +43,7 @@ inset, and `.bar` is a material, so the time row and bubbles that scrolled under
 `.windowBackground`. The scroll view starts below the bar and cuts a bubble at the bar's lower edge. The composer
 stays a translucent `safeAreaBar`: the transcript does scroll under it, which is what a material is for.
 
-- Evidence: demo build, "Weekend Hike" scrolled to scroll bar 0.5 through the accessibility API; the shot before
+- Evidence: demo build, "Weekend Hike" scrolled to scroll bar 0.5 through the accessibility API. The shot before
   the change shows a time row inside the bar's area, the shot after shows only the pinned text there,
   2026-12-18.
 - Confidence: confirmed (2026-12-18) in the dark appearance. The light appearance was checked in the final matrix.
@@ -54,7 +54,7 @@ stays a translucent `safeAreaBar`: the transcript does scroll under it, which is
 holds a real session. The flag also makes `signIn` and `signOut` skip the Keychain, so a stray click through the
 web view cannot replace the stored session. Release builds have no such argument.
 
-- Evidence: launched with `mac.py launch APP -signedOut`; the accessibility tree listed a `Sheet` with the sign-in
+- Evidence: launched with `mac.py launch APP -signedOut`. The accessibility tree listed a `Sheet` with the sign-in
   button, 2026-12-18.
 - Confidence: confirmed (2026-12-18). A completed sign-in under the flag was not tried, on purpose.
 
@@ -62,7 +62,7 @@ web view cannot replace the stored session. Release builds have no such argument
 
 `Lightchat -demo` fills the app with invented chats (groups, 1:1, encrypted, pinned, every preview kind) from
 `Demo.swift` and never starts a session or reads the Keychain. The file is compiled under `#if DEBUG`, so a Release
-build has neither the data nor the argument. Use it for screenshots and journeys; the owner agreed to keep it.
+build has neither the data nor the argument. Use it for screenshots and journeys. The owner agreed to keep it.
 
 - Evidence: demo build launched with `mac.py launch APP -demo`, the accessibility tree listed the ten demo chats,
   2026-12-18.
@@ -77,7 +77,7 @@ build has neither the data nor the argument. Use it for screenshots and journeys
   gave the light appearance.
 - A window of a background app draws its title and toolbar dimmed, so grey titles in `shot` output are not a bug.
 
-- Evidence: `mac.py tree` of the demo window; one shot per argument, 2026-12-18.
+- Evidence: `mac.py tree` of the demo window. One shot per argument, 2026-12-18.
 - Confidence: likely (2026-12-18). Each was tried once on macOS 27.
 
 ## `-demoHistory` shows the encrypted chats PIN sheet in each state
@@ -87,7 +87,7 @@ Settings status show without a session or a PIN. States: `needs_pin`, `wrong_pin
 `restoring`, `restored`, `pin_limit`, `unavailable`, `failed`. A state that follows a submitted PIN opens the sheet
 at once. The demo forgets an earlier Not Now at launch. The code is Debug only, like `-demo`.
 
-- Evidence: demo builds launched with `mac.py launch`; the accessibility tree listed the sheet, its field and
+- Evidence: demo builds launched with `mac.py launch`. The accessibility tree listed the sheet, its field and
   buttons, 2026-12-19. Screenshots: `work/screens/pin-prompt/` in the main checkout.
 - Confidence: confirmed (2026-12-19) for the sheet, Not Now and the way back from Settings. A real `needs_pin`
   from core was not run here.
@@ -107,5 +107,5 @@ model would read the Keychain and start the owner's session. `AppModel` skips bo
 or `XCTestBundlePath` is set, and a test checks that the guard sees the run. Tests build their own models with a
 private `UserDefaults` suite and a fake session.
 
-- Evidence: 10 tests passed through Xcode's test action, 2026-12-19; the guard assertion was added after that run.
-- Confidence: likely (2026-12-19). Which of the two variables Xcode sets was not checked; either one is enough.
+- Evidence: 10 tests passed through Xcode's test action, 2026-12-19. The guard assertion was added after that run.
+- Confidence: likely (2026-12-19). Which of the two variables Xcode sets was not checked. Either one is enough.

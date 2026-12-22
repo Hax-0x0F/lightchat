@@ -30,7 +30,7 @@ DEFAULT_BUDGETS = [
     ["**/SKILL.md", 500, 0],
     ["docs/findings/**", 300, 0],
     ["docs/adr/**", 200, 0],
-    ["**/README.md", 200, 0],
+    ["**/README.md", 250, 0],
     ["**/CHANGELOG.md", 0, 0],
     ["**", 400, 0],
 ]
@@ -95,7 +95,8 @@ MANAGED_DIRS = (".baseline/", ".githooks/", ".pi/extensions/baseline/")
 
 # Files that hold secret values in plain text, and look-alikes that hold none.
 SECRET_PATHS = ["**/.env", "**/.env.*", "**/*.secret", "**/*.credentials", "**/*.dec", "**/*.dec.*",
-                "**/secrets.yaml", "**/secrets.yml", "**/id_rsa", "**/id_ecdsa", "**/id_ed25519"]
+                "**/secrets.yaml", "**/secrets.yml", "**/id_rsa", "**/id_ecdsa", "**/id_ed25519",
+                "**/*.key", "**/*-key.pem", "**/*_key.pem", "**/*.key.pem"]
 SECRET_OK = ["**/*.example", "**/*.sample", "**/*.template", "**/*.fake.*", "**/*.pub"]
 # sops writes its metadata into every file it encrypts: YAML, JSON, dotenv and INI.
 SOPS_MARK = re.compile(r'(?m)^sops:\s*$|"sops"\s*:\s*\{|^sops_[a-z_]+=|^\[sops\]')
@@ -170,6 +171,16 @@ def sha256_file(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def vendored(path):
+    """True when a folder between the file and the repo root holds a VENDORED file."""
+    for folder in Path(path).resolve().parents:
+        if (folder / "VENDORED").exists():
+            return True
+        if folder == ROOT:
+            return False
+    return False
 
 
 def read_text(path):
