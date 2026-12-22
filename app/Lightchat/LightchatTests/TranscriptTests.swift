@@ -9,11 +9,12 @@ import Testing
 /// The transcript in a real window of its own, off the screen. It gets scroll events straight
 /// from the test, so no pointer moves and nothing takes the focus.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 final class TranscriptTests {
     private let location: StoreLocation
     private let model: AppModel
     private let window: NSWindow
+    private var scrollDone: CheckedContinuation<Void, Never>?
     private let chat = Chat(id: "a", name: "Chat", kind: .direct, encrypted: false, lastActivity: .distantPast)
 
     init() async throws {
@@ -34,9 +35,7 @@ final class TranscriptTests {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: ChatView(chat: chat).environment(model))
         window.orderBack(nil)
-        model.selection = "a"
-        await model.store?.settle()
-        try await settle()
+        await open()
     }
 
     isolated deinit {
@@ -44,16 +43,55 @@ final class TranscriptTests {
         location.remove()
     }
 
-    private func settle(_ milliseconds: Int = 150) async throws {
-        try await Task.sleep(for: .milliseconds(milliseconds))
+    /// Opens the chat again and waits until its transcript stands at the bottom.
+    private func open() async {
+        model.selection = nil
+        await drawn()
+        model.selection = "a"
+        await drawnAtBottom()
     }
 
-    private var scrollView: NSScrollView {
+    /// Waits until the transcript stands at the bottom; the time limit ends a wait in vain.
+    private func drawnAtBottom() async {
+        repeat { await drawn() } while distanceFromBottom >= 2
+    }
+
+    /// Waits until the store has nothing left to do and what came from it is on the screen. The
+    /// first commit may still be the one before an older page shows.
+    private func drawn() async {
+        await model.store?.settle()
+        await Commits.next()
+        await Commits.next()
+    }
+
+    /// Sends a scroll event and waits until AppKit has carried it out, which is some time after
+    /// the event when the main thread is busy.
+    private func scrolled(by points: Int32) async {
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSScrollView.didLiveScrollNotification, object: scrollView, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scrollDone?.resume()
+                self?.scrollDone = nil
+            }
+        }
+        await withCheckedContinuation {
+            scrollDone = $0
+            scroll(by: points)
+        }
+        NotificationCenter.default.removeObserver(observer)
+        await drawn()
+    }
+
+    private var scrollView: NSScrollView { transcript! }
+
+    /// Nil while no chat is open.
+    private var transcript: NSScrollView? {
         func find(_ view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView, scroll.frame.height > 200 { return scroll }
             return view.subviews.lazy.compactMap(find).first
         }
-        return find(window.contentView!)!
+        return find(window.contentView!)
     }
 
     private struct Picture {
@@ -117,6 +155,7 @@ final class TranscriptTests {
     }
 
     private var distanceFromBottom: CGFloat {
+        guard let scrollView = transcript else { return .infinity }
         let clip = scrollView.contentView
         return scrollView.documentView!.frame.height + clip.contentInsets.bottom - clip.bounds.maxY
     }
@@ -125,14 +164,12 @@ final class TranscriptTests {
 
     @Test func olderPagesComeInWithoutMovingTheText() async throws {
         #expect(model.openChat?.messages.count == 50) // opening a chat reads one page
-        #expect(distanceFromBottom < 2)
         let commits = Commits(of: scrollView)
         defer { commits.stop() }
         var old = picture(), pages = 0
-        for _ in 0..<100 where scrollView.contentView.bounds.minY > 0 {
+        while scrollView.contentView.bounds.minY > 0 {
             let loaded = model.openChat?.messages.count, before = scrollView.contentView.bounds.minY, oldState = state
-            scroll(by: 160)
-            try await settle(30)
+            await scrolled(by: 160)
             let new = picture()
             let grew = model.openChat?.messages.count != loaded
             if grew { pages += 1 }
@@ -167,15 +204,11 @@ final class TranscriptTests {
                 "timestamp_ms":\#((1_766_000_000 + number * 400) * 1000),"encrypted":false}}
                 """#.utf8)))
         }
-        model.selection = nil
         await model.store?.settle()
-        model.selection = "a"
-        await model.store?.settle()
-        try await settle()
-        for _ in 0..<150 where model.openChat?.messages.count == 50 {
+        await open()
+        while model.openChat?.messages.count == 50, scrollView.contentView.bounds.minY > 0 {
             let old = picture()
-            scroll(by: 100)
-            try await settle(30)
+            await scrolled(by: 100)
             guard model.openChat?.messages.count != 50 else { continue }
             let moved = try #require(shift(from: old, to: picture()))
             #expect(abs(moved - 100) <= 2)
@@ -187,16 +220,13 @@ final class TranscriptTests {
     /// moment a page does.
     @Test func aPageThatComesInDuringAScrollLandsInPlace() async throws {
         for round in 0..<8 {
-            model.selection = nil
-            try await settle(20)
-            model.selection = "a"
-            await model.store?.settle()
-            try await settle(60)
+            await open()
             let commits = Commits(of: scrollView)
             for step in 0..<400 where scrollView.contentView.bounds.minY > 0 {
                 scroll(by: Int32(40 + round * 7))
-                try await settle(4 + (round + step) % 5)
+                try await Task.sleep(for: .milliseconds(4 + (round + step) % 5)) // the rhythm of the events
             }
+            await drawn()
             commits.stop()
             #expect(commits.pages.count == 3)
             #expect(commits.pages.allSatisfy { $0.isInPlace }, "\(commits.pages)")
@@ -205,31 +235,27 @@ final class TranscriptTests {
 
     @Test func aMessageMovesTheTextOnlyForAPersonAtTheBottom() async throws {
         try arrive("one")
-        try await settle()
-        #expect(distanceFromBottom < 2)
+        await drawnAtBottom()
 
-        scroll(by: 900)
-        try await settle()
-        var old = picture()
-        try arrive("two")
-        try await settle()
-        #expect(model.openChat?.messages.last?.id == "two")
-        #expect(shift(from: old, to: picture()) == 0)
-
+        await scrolled(by: 900)
+        try await expectNoMove(when: "two")
         // The same after an older page has been put in place.
-        while model.openChat?.messages.count ?? 0 < 100 {
-            scroll(by: 200)
-            try await settle(30)
-        }
-        try await settle()
-        old = picture()
-        try arrive("three")
-        try await settle()
-        #expect(shift(from: old, to: picture()) == 0)
+        while model.openChat?.messages.count ?? 0 < 100 { await scrolled(by: 200) }
+        try await expectNoMove(when: "three")
 
         try arrive("own", from: "me")
-        try await settle()
-        #expect(distanceFromBottom < 2)
+        await drawnAtBottom()
+    }
+
+    /// The person scrolls on after the message, so a jump that comes late counts as well.
+    private func expectNoMove(when id: String) async throws {
+        let old = picture()
+        try arrive(id)
+        await drawn()
+        #expect(model.openChat?.messages.last?.id == id)
+        #expect(shift(from: old, to: picture()) == 0)
+        await scrolled(by: 100)
+        #expect(shift(from: old, to: picture()) == 100)
     }
 }
 
@@ -262,6 +288,16 @@ private final class Commits {
     var pages: [Page] {
         zip(seen, seen.dropFirst()).map { Page(height: $1.height - $0.height, offset: $1.offset - $0.offset) }
             .filter { $0.height > 1000 }
+    }
+
+    /// Waits for the next commit.
+    static func next() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in
+                done.resume()
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
     }
 
     func stop() {
