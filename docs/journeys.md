@@ -13,6 +13,8 @@ Keychain:
   come from a message store in a temporary folder that is new at each launch.
 - Two more arguments go with `-demo`. `-demoMessages <count>` adds invented messages and keeps that store for the next
   launch with the same count. `-demoArrivals <seconds>` lets a message arrive in "Lunch Plans" that often.
+- Write `-demo YES` when an argument with a value follows. After plain `-demo` macOS takes the value for a file to open,
+  and the app may start without a window.
 - Light appearance: add `-NSRequiresAquaSystemAppearance YES`. Dark is the system default on the test Mac.
 - Shots are named `<journey>-<step>-<light|dark>`, for example `list-2-dark`.
 
@@ -27,7 +29,7 @@ The check stops at the sheet. It never signs in.
 2. The sheet cannot be dismissed with Escape or a click outside. The only controls are the button and the menu
    bar (quit, settings).
 
-3. Launch with `-demo -demoHistory needs_pin`: the step after a completed sign-in, when the account has an
+3. Launch with `-demo YES -demoHistory needs_pin`: the step after a completed sign-in, when the account has an
    encrypted backup. A sheet titled "Encrypted chats PIN" explains in one paragraph what the PIN is for and
    that it goes to Meta once and is not kept. It has a secure field, "Not Now" and "Restore". Restore stays
    disabled until six digits are in the field, and the field takes digits only.
@@ -71,6 +73,6 @@ Goal: a person reads a chat, sees who wrote what, and finds the field to answer 
 6. Select "Lunch Plans" (130 messages, more than two pages) and scroll to the top. Each older page appears before
    the top is reached, and the text on screen does not jump when it comes in. The first message starts with "1.".
    Record it and look at a motion strip.
-7. Do the same with `-demoArrivals 4`. A message that arrives while you are scrolled up does not move the text.
+7. Do the same with `-demo YES -demoArrivals 4`. A message that arrives while you are scrolled up does not move the text.
 
 The field has no send button: Return sends. A person learns this by trying. Nothing on screen says it.

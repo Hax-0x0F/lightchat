@@ -70,9 +70,8 @@ SQLite's page cache is limited to 1 MB on purpose, and the last footprint includ
 
 - Evidence: `lightstore-probe fill` and three runs of `open`, footprint from `proc_pid_rusage`, 2026-12-22.
 - Confidence: confirmed (2026-12-22) with the file already in the system's file cache. The first opening after a
-  restart of the Mac is not measured and should take longer. The app's footprint with a hidden window over an hour is
-  in
-  [baseline memory](baseline-memory.md).
+  restart of the Mac is not measured and should take longer.
+  The app's own footprint is in [baseline memory](baseline-memory.md).
 
 ## SQLCipher and SQLite3 Multiple Ciphers cost the same
 
