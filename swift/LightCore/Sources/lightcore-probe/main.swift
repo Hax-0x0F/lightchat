@@ -4,6 +4,12 @@
 //
 //   swift run lightcore-probe [seconds]
 //   swift run lightcore-probe [seconds] --history-pin
+//   swift run lightcore-probe [seconds] --download
+//
+// It counts the attachments of the messages by kind. --download also fetches
+// the first photo of a plain chat, of an encrypted chat and of the restored
+// history, each with its thumbnail, and prints the size and the result. The
+// photos are not saved.
 //
 // --history-pin restores encrypted history: when core asks for the history
 // PIN, the probe reads it from the terminal without echo and sends it once.
@@ -13,10 +19,12 @@
 // from the app's item; later runs restore with it without the PIN.
 import Darwin
 import Foundation
+import ImageIO
 import LightCore
 
 let arguments = CommandLine.arguments.dropFirst()
 let historyMode = arguments.contains("--history-pin")
+let downloadMode = arguments.contains("--download")
 let seconds = arguments.lazy.compactMap(Double.init).first ?? (historyMode ? 300 : 60)
 let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("lightchat-spike", isDirectory: true)
@@ -72,6 +80,27 @@ func askForPIN() {
     }
 }
 
+/// Downloads both parts of a photo and prints sizes and results only.
+func download(_ photo: Attachment, from source: String) async {
+    for (part, name) in [(Attachment.Part.full, "full"), (.thumbnail, "thumbnail")] {
+        guard photo.has(part) else {
+            print("download: photo of \(source), \(name): Meta sent none")
+            continue
+        }
+        do {
+            let data = try await session.download(photo, part)
+            let image = CGImageSourceCreateWithData(data as CFData, nil)
+                .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+            let pixels = image.map { "\($0[kCGImagePropertyPixelWidth] ?? 0) x \($0[kCGImagePropertyPixelHeight] ?? 0) pixels" }
+            print("download: photo of \(source), \(name): \(data.count) bytes, \(pixels ?? "not a readable image")")
+        } catch {
+            print("download: photo of \(source), \(name): failed, \(error)")
+        }
+    }
+}
+
+var attachmentCounts: [String: Int] = [:]
+var downloadedFrom = Set<String>()
 var counts: [String: Int] = [:]
 var restoredMessages = 0
 var restoredChats = Set<String>()
@@ -87,6 +116,13 @@ for await event in session.events {
         print(t, "  previews: \(th.filter { $0.preview != nil }.count) \(kinds.sorted { $0.key < $1.key }), encrypted with preview \(th.filter { $0.encrypted && $0.preview != nil }.count), with participants \(th.filter { !$0.participants.isEmpty }.count), participants per chat \(th.map(\.participants.count)), unnamed participants \(th.flatMap(\.participants).filter { $0.name.isEmpty }.count)")
     case .message:
         let m = event.message!
+        let source = m.history ? "restored history" : m.encrypted ? "an encrypted chat" : "a plain chat"
+        for a in m.attachments {
+            attachmentCounts[a.kind.rawValue + (a.isViewOnce ? " (view once)" : ""), default: 0] += 1
+            if downloadMode, a.kind == .photo, a.has(.full), downloadedFrom.insert(source).inserted {
+                Task { await download(a, from: source) }
+            }
+        }
         if m.history {
             restoredMessages += 1
             restoredChats.insert(m.threadID)
@@ -117,4 +153,5 @@ for await event in session.events {
     }
 }
 if historyMode { print("restored messages: \(restoredMessages) in \(restoredChats.count) chats") }
+print("attachments:", attachmentCounts.isEmpty ? "none" : attachmentCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
 print("events:", counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
