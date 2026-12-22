@@ -60,6 +60,13 @@ enum Schema {
                 PRIMARY KEY (chat_id, position)
             ) STRICT, WITHOUT ROWID;
             """),
+        Migration(version: 2, sql: """
+            -- Apart from chats, whose rows each new chat list replaces. No row means none unread.
+            CREATE TABLE unread (
+                chat_id TEXT PRIMARY KEY,
+                count INTEGER NOT NULL
+            ) STRICT, WITHOUT ROWID;
+            """),
     ]
 }
 

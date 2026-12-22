@@ -39,6 +39,10 @@ private func versionOneStore() throws -> TemporaryDirectory {
     #expect(try await store.schemaVersion() == Schema.migrations.last?.version)
     #expect(try await store.messages(in: "c1", limit: 10) == fixtureMessages.reversed())
     #expect(try await store.chats() == fixtureChats)
+    // Version 2 added the unread counts: none to begin with, and they work.
+    #expect(try await store.unreadCounts() == [:])
+    try await store.save([message("a"), message("c")], countingUnreadFor: "me")
+    #expect(try await store.unreadCounts() == ["c1": 1])
 }
 
 @Test func laterStepsRunOnceOnAVersionOneFile() async throws {
