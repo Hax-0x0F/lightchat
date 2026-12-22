@@ -83,6 +83,25 @@ let historyContractJSON = #"""
 [{"type":"history","history":{"state":"needs_pin"}},{"type":"history","history":{"state":"wrong_pin","attempts_remaining":2},"error":"Messenger recovery failed: invalid (2 attempts remaining)"},{"type":"history","history":{"state":"restored","chats":3,"messages":120}},{"type":"message","message":{"id":"7","thread_id":"555","sender_id":"1","text":"old","timestamp_ms":1766052466000,"encrypted":true,"history":true}}]
 """#
 
+// The same JSON keys as ReadMessage in core/session/read.go.
+@Test func readMessagesEncodeAsCoreReadsThem() throws {
+    let event = try JSONDecoder().decode(Event.self, from: Data(
+        #"{"type":"message","message":{"id":"m","thread_id":"7","sender_id":"9","text":"x","timestamp_ms":1766052466123,"encrypted":true}}"#.utf8))
+    let message = try #require(event.message)
+    let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode([ReadMessage(message)])) as! [[String: Any]]
+    #expect(json.count == 1)
+    #expect(json[0]["id"] as? String == "m")
+    #expect(json[0]["sender_id"] as? String == "9")
+    #expect(json[0]["timestamp_ms"] as? Int64 == 1_766_052_466_123)
+    #expect(json[0].count == 3)
+}
+
+@Test func markReadReportsCoreErrorsThroughTheCBoundary() {
+    #expect(throws: MarkReadError(description: "lc_mark_read: no such session")) {
+        try Session.markRead([], in: "1", handle: 0)
+    }
+}
+
 @Test func decodesTheHistoryEventContract() throws {
     let events = try JSONDecoder().decode([Event].self, from: Data(historyContractJSON.utf8))
     #expect(events.map(\.kind) == [.history, .history, .history, .message])

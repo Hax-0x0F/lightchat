@@ -40,6 +40,14 @@ Core never logs or stores the PIN or the recovery code. `Config.NoNewDevice` mak
 of registering a new encryption device, so live checks use the device the spike registered. How the flow
 works upstream: [finding](../docs/findings/messagix.md#restoring-encrypted-history-needs-a-history-device-on-the-account).
 
+## Read receipts
+
+`Session.MarkRead` tells Meta that a chat was read, which the other participants see. Core keeps no messages,
+so the caller passes the ones that were read, or none for a chat it holds nothing of. Core then takes the
+chat's last activity. An encrypted chat that has no plain thread key and no messages passed gets nothing. A
+failure is returned and logged, and core does not try again on its own. What goes to Meta:
+[finding](../docs/findings/read-state.md#marking-a-chat-read-takes-a-thread-task-and-an-encrypted-chat-also-takes-receipts).
+
 ## Updating messagix
 
 `go.mod` pins a mautrix-meta release and copies its `replace` directives

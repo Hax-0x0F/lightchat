@@ -224,3 +224,165 @@ struct HistoryTests {
         #expect(model.history == .needsPIN)
     }
 }
+
+@MainActor
+struct ReadReceiptTests {
+    /// A fake for what `Session` offers: records each report, never talks to Meta.
+    final class FakeMarker: ReadMarker {
+        struct Call: Equatable {
+            var chat: String
+            var ids: [String]
+        }
+
+        var calls: [Call] = []
+        var fails = false
+
+        func markRead(_ messages: [ReadMessage], in chatID: String) async throws {
+            calls.append(Call(chat: chatID, ids: messages.map(\.id)))
+            if fails { throw MarkReadError(description: "not connected") }
+        }
+    }
+
+    /// Whether the app is active with its window open, as a test says.
+    final class Front {
+        var isInFront = true
+    }
+
+    let model: AppModel
+    let marker = FakeMarker()
+    let front = Front()
+
+    init() throws {
+        model = AppModel()
+        model.readMarker = marker
+        model.isInFront = { [front] in front.isInFront }
+        try model.handle(event(#"{"type":"account","account":{"id":"me","name":"Test User"}}"#))
+        try chats(lastActivity: ["a": 100, "b": 90])
+    }
+
+    // MARK: Builders
+
+    private func event(_ json: String) throws -> Event {
+        try JSONDecoder().decode(Event.self, from: Data(json.utf8))
+    }
+
+    private func chats(lastActivity: [String: Int]) throws {
+        let list = lastActivity.sorted { $0.value > $1.value }.map { id, seconds in
+            #"{"id":"\#(id)","name":"Chat","kind":"direct","encrypted":true,"last_activity_ms":\#(seconds * 1000)}"#
+        }
+        try model.handle(event(#"{"type":"threads","threads":[\#(list.joined(separator: ","))]}"#))
+    }
+
+    private func arrive(_ id: String, in chat: String = "a", from sender: String = "other", at seconds: Int,
+                        history: Bool = false, pinned: Bool = false) throws {
+        try model.handle(event(#"{"type":"message","message":{"id":"\#(id)","thread_id":"\#(chat)","sender_id":"\#(sender)","text":"x","timestamp_ms":\#(seconds * 1000),"encrypted":true,"history":\#(history),"pinned":\#(pinned)}}"#))
+    }
+
+    /// The reports made so far, once the latest one ended.
+    private func reports() async -> [FakeMarker.Call] {
+        await model.readReport?.value
+        return marker.calls
+    }
+
+    private func call(_ chat: String, _ ids: String...) -> FakeMarker.Call {
+        FakeMarker.Call(chat: chat, ids: ids)
+    }
+
+    private func clearBadge() {
+        NSApplication.shared.dockTile.badgeLabel = nil
+    }
+
+    // MARK: Reports
+
+    @Test func aSelectedChatIsReportedOncePerNewPoint() async throws {
+        defer { clearBadge() }
+        // Nothing held: unread since before the app started.
+        model.selection = "a"
+        #expect(await reports() == [call("a")])
+        model.selection = "b"
+        #expect(await reports() == [call("a"), call("b")])
+        model.selection = "a"
+        model.readSelection()
+        #expect(await reports() == [call("a"), call("b")])
+
+        // The chat moved on, with no message held for it: report again.
+        try chats(lastActivity: ["a": 200, "b": 90])
+        model.readSelection()
+        #expect(await reports() == [call("a"), call("b"), call("a")])
+    }
+
+    @Test func aMessageInTheVisibleChatIsReportedAndNotCounted() async throws {
+        defer { clearBadge() }
+        model.selection = "a"
+        #expect(await reports() == [call("a")])
+        try arrive("1", at: 200)
+        #expect(await reports() == [call("a"), call("a", "1")])
+        // A second one of the same second is news too.
+        try arrive("2", at: 200)
+        #expect(await reports() == [call("a"), call("a", "1"), call("a", "2")])
+        #expect(model.unread == [:])
+
+        // A message in another chat is counted and not reported.
+        try arrive("3", in: "b", at: 201)
+        #expect(model.unread == ["b": 1])
+        #expect(await reports().count == 3)
+
+        // Own messages, from the phone for instance, are no reason to report.
+        try arrive("4", from: "me", at: 202)
+        #expect(await reports().count == 3)
+    }
+
+    @Test func nothingIsReportedUntilTheAppComesToTheFront() async throws {
+        defer { clearBadge() }
+        front.isInFront = false
+        model.selection = "a"
+        try arrive("1", at: 200)
+        model.readSelection()
+        #expect(await reports() == [])
+        #expect(model.unread == ["a": 1])
+
+        // The app becomes active with the chat selected.
+        front.isInFront = true
+        model.readSelection()
+        #expect(await reports() == [call("a", "1")])
+        #expect(model.unread == [:])
+        #expect(model.totalUnread == 0)
+    }
+
+    @Test func restoredAndPinnedMessagesCauseNoReport() async throws {
+        defer { clearBadge() }
+        model.selection = "a"
+        #expect(await reports() == [call("a")])
+        try arrive("old", at: 50, history: true)
+        try arrive("pin", at: 60, pinned: true)
+        model.readSelection()
+        #expect(await reports() == [call("a")])
+
+        // A report for something new takes the restored message along.
+        try arrive("new", at: 200)
+        #expect(await reports() == [call("a"), call("a", "old", "new")])
+    }
+
+    @Test func aFailedReportClearsTheCountAndIsTriedAtTheNextRead() async throws {
+        defer { clearBadge() }
+        front.isInFront = false
+        try arrive("1", at: 200)
+        front.isInFront = true
+        marker.fails = true
+        model.selection = "a"
+        #expect(model.unread == [:])
+        #expect(await reports() == [call("a", "1")])
+        #expect(await reports().count == 1) // not in a loop
+
+        marker.fails = false
+        model.readSelection()
+        #expect(await reports() == [call("a", "1"), call("a", "1")])
+    }
+
+    @Test func aModelWithNoSessionReportsNothing() {
+        let quiet = AppModel()
+        quiet.isInFront = { true }
+        quiet.selection = "a"
+        #expect(quiet.readReport == nil)
+    }
+}

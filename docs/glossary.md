@@ -105,3 +105,11 @@ For example (examples in code blocks are not rules):
 - **Status:** not shown
 - **Is:** the 32 random bytes that encrypt the message store. They are in the Keychain, one item per account.
 - **Is not:** the history PIN, or the keys of the encryption device or the history device.
+
+### Read receipt
+
+- **Status:** in use
+- **Is:** what Lightchat sends Meta when the person reads a chat. The chat stops counting as unread on their
+  other devices, and the other participants see that it was read.
+- **Is not:** the unread count, which Lightchat keeps only in the app.
+- **PL:** potwierdzenie odczytu

@@ -27,6 +27,10 @@ struct LightchatApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: AppModel?
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model?.readSelection()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

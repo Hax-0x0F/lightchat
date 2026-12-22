@@ -5,12 +5,19 @@
 //	int64_t lc_start(const char *config_json, lc_event_cb cb, lc_store_cb store, void *ctx, char **error_out);
 //	char   *lc_send(int64_t handle, const char *thread_id, const char *text, char **error_out);
 //	int     lc_restore_history(int64_t handle, const char *pin, char **error_out);
+//	int     lc_mark_read(int64_t handle, const char *thread_id, const char *messages_json, char **error_out);
 //	void    lc_stop(int64_t handle);
 //	void    lc_free(char *s);
 //
 // lc_send blocks until Meta confirms the message, so call it off the main
 // thread. It returns the sent message as JSON (session.Message) that lc_free
 // releases, or NULL with a message in *error_out that lc_free releases too.
+//
+// lc_mark_read tells Meta the chat has been read, which the other
+// participants see. messages_json is a JSON array of the messages that were
+// read (session.ReadMessage), "[]" when the app holds none. It blocks like
+// lc_send, so call it off the main thread. It returns 0 once Meta took it,
+// else 1 with a message in *error_out that lc_free releases.
 //
 // lc_restore_history starts restoring encrypted history with the history PIN
 // and returns at once. It returns LC_HISTORY_STARTED, after which progress
@@ -149,6 +156,28 @@ func lc_send(handle C.int64_t, threadID, text *C.char, errorOut **C.char) *C.cha
 		return fail("lc_send: encode message: " + err.Error())
 	}
 	return C.CString(string(data))
+}
+
+//export lc_mark_read
+func lc_mark_read(handle C.int64_t, threadID, messagesJSON *C.char, errorOut **C.char) C.int {
+	fail := func(msg string) C.int {
+		if errorOut != nil {
+			*errorOut = C.CString(msg)
+		}
+		return 1
+	}
+	v, ok := sessions.Load(int64(handle))
+	if !ok {
+		return fail("lc_mark_read: no such session")
+	}
+	var read []session.ReadMessage
+	if err := json.Unmarshal([]byte(C.GoString(messagesJSON)), &read); err != nil {
+		return fail("lc_mark_read: messages: " + err.Error())
+	}
+	if err := v.(*session.Session).MarkRead(context.Background(), C.GoString(threadID), read); err != nil {
+		return fail(err.Error())
+	}
+	return 0
 }
 
 //export lc_restore_history
