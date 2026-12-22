@@ -36,5 +36,4 @@ Each release is a GitHub milestone.
 
 ## Open decisions
 
-- ADR 0002 (AGPL-3.0) awaits the user's acceptance.
 - The name `lightchat` is a placeholder: the user.

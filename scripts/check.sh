@@ -64,6 +64,16 @@ swift_tests() {
     scripts/build-core.sh && (cd swift/LightCore && swift test)
 }
 
+store_tests() {
+    swift/LightStore/build-sqlcipher.sh && (cd swift/LightStore && swift test)
+}
+
+# LightCore's Go archive has a SQLite without encryption: prove that the store does not use it
+# (docs/findings/storage.md). Needs the archive that swift_tests builds.
+store_link() {
+    swift/LightStore/build-sqlcipher.sh && (cd swift/LightStore/LinkCheck && swift run store-link-check)
+}
+
 # -scheme Lightchat: the shared scheme in xcshareddata/xcschemes, not an auto-generated one.
 # CODE_SIGNING_ALLOWED=NO: an unsigned build needs no team ID (AGENTS.md, Application).
 app_build() {
@@ -78,9 +88,11 @@ step "Go tests" full sh -c 'cd core && go test ./...'
 # (scripts/build-core.sh) and the app is a macOS app. CI runs on Linux, so these steps run on macOS only.
 if [ "$(uname -s)" = Darwin ]; then
     step "Swift tests" full swift_tests
+    step "Store tests" full store_tests
+    step "Store link" full store_link
     step "App build" full app_build
 elif [ "$fast" = 0 ]; then
-    echo "skip  Swift tests, App build: they need macOS and Xcode (this host: $(uname -s))"
+    echo "skip  Swift tests, Store tests, Store link, App build: they need macOS and Xcode (this host: $(uname -s))"
 fi
 # step "Skips" full python3 -I .baseline/check_repo.py --skips "$log"   # config.skips in .baseline.json
 

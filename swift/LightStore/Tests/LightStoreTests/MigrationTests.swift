@@ -1,0 +1,87 @@
+import Foundation
+import Testing
+@testable import LightStore
+
+private let fixtureMessages = [message("a", "first", minute: 1), message("b", "second", minute: 2, history: true)]
+private let fixtureChats = [StoredChat(
+    id: "c1", name: "Invented", kind: .direct, encrypted: true, lastActivity: Date(timeIntervalSince1970: 1_766_000_000),
+    preview: StoredPreview(kind: .text, text: "second", senderID: "100"),
+    participants: [StoredParticipant(id: "100", name: "Ala")])]
+
+/// A copy of Fixtures/version-1.db, a file as schema version 1 left it, encrypted with
+/// `testKey`. `LIGHTSTORE_WRITE_FIXTURE=1 swift test` writes a fixture for the current
+/// version to the folder it prints; add it next to the old ones when the schema changes.
+private func versionOneStore() throws -> TemporaryDirectory {
+    let directory = try TemporaryDirectory()
+    let fixture = try #require(Bundle.module.url(forResource: "version-1", withExtension: "db", subdirectory: "Fixtures"))
+    try FileManager.default.copyItem(at: fixture, to: directory.file())
+    return directory
+}
+
+@Test func theFixtureContentRoundTrips() async throws {
+    let directory = try TemporaryDirectory()
+    let store = try await directory.open()
+    try await store.save(fixtureMessages)
+    try await store.saveChats(fixtureChats)
+    await store.close()
+    #expect(try await directory.open().chats() == fixtureChats)
+    if ProcessInfo.processInfo.environment["LIGHTSTORE_WRITE_FIXTURE"] != nil {
+        let target = FileManager.default.temporaryDirectory
+            .appending(path: "version-\(Schema.migrations.last!.version)-\(UUID().uuidString).db")
+        try FileManager.default.copyItem(at: directory.file(), to: target)
+        print("fixture:", target.path)
+    }
+}
+
+@Test func aVersionOneFileOpensWithEverythingInIt() async throws {
+    let directory = try versionOneStore()
+    let store = try await directory.open()
+    #expect(try await store.schemaVersion() == Schema.migrations.last?.version)
+    #expect(try await store.messages(in: "c1", limit: 10) == fixtureMessages.reversed())
+    #expect(try await store.chats() == fixtureChats)
+}
+
+@Test func laterStepsRunOnceOnAVersionOneFile() async throws {
+    let directory = try versionOneStore()
+    let migrations = [
+        Schema.migrations[0],
+        Migration(version: 2, sql: "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0"),
+        Migration(version: 3, sql: "UPDATE messages SET edited = edited + 1 WHERE id = 'a'"),
+    ]
+    for _ in 1...2 {
+        let store = try await directory.open(migrations: migrations)
+        #expect(try await store.schemaVersion() == 3)
+        #expect(try await store.integer("SELECT sum(edited) FROM messages") == 1)
+        #expect(try await store.messages(in: "c1", limit: 10) == fixtureMessages.reversed())
+        await store.close()
+    }
+}
+
+@Test func aFailedMigrationLeavesTheOldFileIntact() async throws {
+    let directory = try versionOneStore()
+    let before = try Data(contentsOf: directory.file())
+    let broken = [
+        Schema.migrations[0],
+        Migration(version: 2, sql: "DELETE FROM messages; DROP TABLE chats"),
+        Migration(version: 3, sql: "ALTER TABLE no_such_table ADD COLUMN x"),
+    ]
+    let error = await #expect(throws: StoreError.self) { _ = try await directory.open(migrations: broken) }
+    guard case .migrationFailed(from: 1, to: 3, _, _) = error else { throw try #require(error) }
+
+    #expect(try Data(contentsOf: directory.file()) == before)
+    let store = try await directory.open(migrations: [Schema.migrations[0]])
+    #expect(try await store.schemaVersion() == 1)
+    #expect(try await store.messages(in: "c1", limit: 10) == fixtureMessages.reversed())
+    #expect(try await store.chats() == fixtureChats)
+}
+
+@Test func aFileFromANewerVersionIsRefusedUntouched() async throws {
+    let directory = try TemporaryDirectory()
+    let newer = Schema.migrations + [Migration(version: 99, sql: "CREATE TABLE later (x)")]
+    await (try directory.open(migrations: newer)).close()
+    let before = try directory.contents()
+    await #expect(throws: StoreError.newerSchema(found: 99, supported: Schema.migrations.last!.version)) {
+        _ = try await directory.open()
+    }
+    #expect(try directory.contents() == before)
+}

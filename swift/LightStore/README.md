@@ -1,0 +1,63 @@
+# LightStore
+
+The encrypted message store: the messages and the chat list of one account in one SQLCipher file
+([ADR 0004](../../docs/adr/0004-keep-history-in-a-local-encrypted-database.md),
+[ADR 0008](../../docs/adr/0008-build-sqlcipher-into-the-message-store.md)). The app does not use it yet.
+
+```sh
+./build-sqlcipher.sh      # once per checkout: writes Vendor/ from a pinned download
+swift test
+```
+
+```swift
+let key = try StoreKeychain.standard.key(account: "1000")
+let store = try await MessageStore.open(directory: folder, account: "1000", key: key)
+try await store.save(messages)                                            // one transaction
+let page = try await store.messages(in: chatID, limit: 50)                // newest first
+let older = try await store.messages(in: chatID, before: page.last, limit: 50)
+let newest = try await store.newestMessage(in: chatID)                    // fetch what is after it
+```
+
+`MessageStore` is an actor with a queue of its own, so its work never runs on the main thread. It keeps nothing in
+memory except SQLite's page cache of at most 1 MB. It has its own records (`StoredMessage`, `StoredChat`) and does not
+know LightCore.
+
+## Behaviour to know
+
+- The same message ID in a chat stays one row, and a later copy updates it. An undecryptable copy never replaces a
+  readable one. The first copy decides whether a message counts as restored history.
+- A pinned message is kept apart (`savePinned`), as in the app: Meta sends it even when it is old, so it would leave
+  a gap in the chat. It counts neither in pages nor as the newest message.
+- `saveChats` replaces the whole chat list, as each `.threads` event does. Messages of a chat that left the list stay.
+- `StoreError.keyRejected` means a wrong key, a file damaged at its start, or a file that is no store. SQLCipher
+  cannot tell these apart. The file is not touched.
+- `StoreKeychain.key` makes a new key only when the Keychain has none. If the item is lost while the file is still
+  there, opening ends in `keyRejected`. The way out is `MessageStore.deleteEverything(directory:account:)`, which
+  loses what Meta does not send again.
+- To sign out, call `deleteEverything()` and then `StoreKeychain.deleteKey(account:)`.
+- The store logs nothing, and its errors carry no message text, names or keys.
+
+## Changing the schema
+
+A file holds its schema version in `PRAGMA user_version`. Opening runs all missing steps in one transaction. If one
+fails, the file keeps its old version and content, and opening throws `migrationFailed`. A file from a newer version
+is refused untouched.
+
+1. Run `LIGHTSTORE_WRITE_FIXTURE=1 swift test`. Copy the file it names to `Tests/LightStoreTests/Fixtures/`, unless
+   the fixture of the current version is already there.
+2. Add a `Migration` at the end of `Schema.migrations`. Never change one that has shipped.
+3. Add a test that opens the old fixture and finds everything in it.
+
+## The two other programs
+
+```sh
+swift run -c release lightstore-probe fill /tmp/store 100000    # invented messages
+swift run -c release lightstore-probe open /tmp/store           # times and memory footprint
+cd LinkCheck && swift run store-link-check                      # needs scripts/build-core.sh first
+```
+
+`store-link-check` links this package together with LightCore's Go archive, which contains a SQLite without
+encryption. It fails when the two are not separate copies or when the store's file is readable. The results are in
+[the findings](../../docs/findings/storage.md).
+
+The package needs macOS 27. SQLCipher's licence is in `LICENSE-SQLCipher.txt`.
