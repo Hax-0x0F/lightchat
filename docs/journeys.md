@@ -9,7 +9,10 @@ Keychain:
 
 - Sign-in: `mac.py launch APP -signedOut`. The argument exists in Debug builds only. It starts without a session,
   never reads or writes the Keychain, and ignores a completed sign-in.
-- Chat list and chat view: `mac.py launch APP -demo`. It shows invented chats and never starts a session.
+- Chat list and chat view: `mac.py launch APP -demo`. It shows invented chats and never starts a session. They
+  come from a message store in a temporary folder that is new at each launch.
+- Two more arguments go with `-demo`. `-demoMessages <count>` adds invented messages and keeps that store for the next
+  launch with the same count. `-demoArrivals <seconds>` lets a message arrive in "Lunch Plans" that often.
 - Light appearance: add `-NSRequiresAquaSystemAppearance YES`. Dark is the system default on the test Mac.
 - Shots are named `<journey>-<step>-<light|dark>`, for example `list-2-dark`.
 
@@ -47,7 +50,7 @@ Goal: a person finds the chat they want, sees which ones have news, and opens it
    one- or two-line preview. The previews cover every kind: your own message ("You: "), a sender's first name in a
    group, an attachment and an encrypted message in italics, a reaction, a long text cut at two lines, and a
    chat with no preview. A chat without a name reads "Unnamed Chat".
-3. Unread chats show a semibold name and a count badge (Anna Kowalska 2, Family 1).
+3. Unread chats show a semibold name and a count badge (Anna Kowalska 2, Weekend Hike 1).
 4. Select a chat. The row highlights, its unread count disappears and the chat opens at the right.
 
 ## 3. Chat view
@@ -63,7 +66,11 @@ Goal: a person reads a chat, sees who wrote what, and finds the field to answer 
 3. Select "Anna Kowalska" (1:1). The title has no subtitle and no sender names appear.
 4. Type a draft of several lines into the field. The field grows to six lines at most, the last message stays
    in view and the transcript does not jump. The check never sends it.
-5. Select "Family" (no messages since launch). The pane shows "No New Messages" with a hint, and the field is
+5. Select "Family" (no messages in the store). The pane shows "No New Messages" with a hint, and the field is
    still there.
+6. Select "Lunch Plans" (130 messages, more than two pages) and scroll to the top. Each older page appears before
+   the top is reached, and the text on screen does not jump when it comes in. The first message starts with "1.".
+   Record it and look at a motion strip.
+7. Do the same with `-demoArrivals 4`. A message that arrives while you are scrolled up does not move the text.
 
 The field has no send button: Return sends. A person learns this by trying. Nothing on screen says it.

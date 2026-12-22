@@ -1,22 +1,68 @@
 #if DEBUG
 import Foundation
 import LightCore
+import LightStore
 
 /// Synthetic chats for the `-demo` launch argument: screenshots, journeys and
 /// layout checks need no real account. Every name and line here is invented.
 /// Compiled in Debug builds only, and `AppModel` never starts a session with it.
-enum Demo {
-    struct Content {
-        var accountID: String
-        var accountName: String
+///
+/// The chats go into a message store in a temporary folder and take the same way to
+/// the window as real ones. Two more arguments help with measurements:
+/// - `-demoMessages <count>` adds that many invented messages, half of them to "Lunch Plans",
+///   and keeps the store for the next run with the same count.
+/// - `-demoArrivals <seconds>` lets a message arrive in "Lunch Plans" that often.
+struct Demo {
+    private struct Content: Sendable {
         var chats: [Chat]
-        var messages: [String: [Message]]
-        var pinned: [String: Message]
-        var unread: [String: Int]
+        var messages: [Message]
+        var unread: [Message]
+        var pinned: [Message]
     }
 
-    private static let me = "demo-me"
-    private static let people: [String: String] = [
+    nonisolated static let accountID = "demome"
+    nonisolated static let accountName = "Demo User"
+    let storeLocation: StoreLocation
+    private let arrivalInterval: Int?
+
+    init(arguments: [String]) {
+        func number(_ flag: String) -> Int? {
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+            return Int(arguments[index + 1])
+        }
+        arrivalInterval = number("-demoArrivals")
+        var location = StoreLocation.temporary()
+        let extra = number("-demoMessages") ?? 0
+        if extra > 0 {
+            location.directory = .temporaryDirectory.appending(path: "demo-\(extra)", directoryHint: .isDirectory)
+            // The next run has to open the file again. The key guards nothing but invented text.
+            location.key = { _ in Data(repeating: 0x42, count: 32) }
+        }
+        location.fill = { store throws(StoreError) in
+            guard try await store.chats().isEmpty else { return }
+            let content = Self.make()
+            try await Self.addMessages(extra, to: content, in: store)
+            try await store.save(content.messages)
+            try await store.save(content.unread, countingUnreadFor: Self.accountID)
+            for message in content.pinned { try await store.savePinned(message) }
+            try await store.saveChats(content.chats)
+        }
+        storeLocation = location
+    }
+
+    /// Hands over a new message every `-demoArrivals` seconds.
+    func arrivals(_ receive: @escaping (Message) -> Void) {
+        guard let arrivalInterval, arrivalInterval > 0 else { return }
+        Task {
+            for number in 1... {
+                try? await Task.sleep(for: .seconds(arrivalInterval))
+                receive(Self.message("arrival\(number)", "demo-long", "demo-ola", "Arrival number \(number).", .now))
+            }
+        }
+    }
+
+    private nonisolated static let me = accountID
+    private nonisolated static let people: [String: String] = [
         "demo-anna": "Anna Kowalska",
         "demo-marek": "Marek Nowak",
         "demo-ola": "Ola Wiśniewska",
@@ -24,7 +70,7 @@ enum Demo {
         "demo-kasia": "Kasia Lis",
     ]
 
-    static func make(now: Date = .now) -> Content {
+    private nonisolated static func make(now: Date = .now) -> Content {
         func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
         let minute: TimeInterval = 60, hour = 3600 * 1.0, day = 86400 * 1.0
 
@@ -63,6 +109,18 @@ enum Demo {
             message("d2", "demo-design", me, "Agreed. I will ship it tomorrow.", ago(4 * hour)),
         ]
 
+        // More than two pages, for scrolling back. Runs of up to three, some of them days apart.
+        let lunchSenders = ["demo-marek", "demo-ola", me]
+        let lunchLines = [
+            "Soup again?", "I would rather have the dumplings.", "Table for three at half past twelve.",
+            "They were closed last time, so I will call ahead.", "Fine with me.",
+            "Can we make it a little later? My meeting runs until noon and the way there takes a while.",
+        ]
+        let lunchMessages = (1...129).map { number in
+            message("l\(number)", "demo-long", lunchSenders[number / 3 % 3], "\(number). \(lunchLines[number % lunchLines.count])",
+                    ago(3 * day + Double(130 - number) * 2 * hour + Double(number % 3) * minute))
+        } + [message("l130", "demo-long", "demo-ola", lunchPreview, ago(3 * day))]
+
         let hikePinned = message("hp", "demo-hike", "demo-marek", "Meeting point: car park by the lake, 7:30.", ago(4 * day))
 
         let hikeParticipants = ["demo-anna", "demo-marek", "demo-ola", me]
@@ -80,7 +138,7 @@ enum Demo {
             chat("demo-kasia", "Kasia Lis", .direct, last: ago(day + 9 * hour), participants: ["demo-kasia", me],
                  preview: ("other", "Kasia reacted ❤️ to your message", "demo-kasia")),
             chat("demo-long", "Lunch Plans", .group, last: ago(3 * day), participants: ["demo-marek", "demo-ola", me],
-                 preview: ("text", "The new place on the corner has a lunch menu for eight euros, soup and a main course, and they take reservations for groups of up to ten.", "demo-ola")),
+                 preview: ("text", lunchPreview, "demo-ola")),
             chat("demo-photo", "Ola Wiśniewska", .direct, last: ago(5 * day), participants: ["demo-ola", me],
                  preview: ("attachment", nil, me)),
             chat("demo-empty", "", .group, last: ago(20 * day), participants: [], preview: nil),
@@ -88,13 +146,25 @@ enum Demo {
                  preview: ("text", "Thanks, got it.", "demo-marek")),
         ]
 
-        return Content(
-            accountID: me,
-            accountName: "Demo User",
-            chats: chats,
-            messages: ["demo-anna": annaMessages, "demo-hike": hikeMessages, "demo-design": designMessages],
-            pinned: ["demo-hike": hikePinned],
-            unread: ["demo-anna": 2, "demo-family": 1])
+        return Content(chats: chats, messages: annaMessages.dropLast(2) + hikeMessages.dropLast() + designMessages + lunchMessages,
+                       unread: annaMessages.suffix(2) + hikeMessages.suffix(1), pinned: [hikePinned])
+    }
+
+    private nonisolated static let lunchPreview = "The new place on the corner has a lunch menu for eight euros, soup and a main course, and they take reservations for groups of up to ten."
+
+    /// Invented messages from before the demo's own, a minute apart.
+    private nonisolated static func addMessages(_ count: Int, to content: Content, in store: MessageStore) async throws(StoreError) {
+        let words = "an invented message about nothing with words of every usual length żółw".split(separator: " ")
+        let others = content.chats.map(\.id).filter { $0 != "demo-long" }
+        let end = Date.now.addingTimeInterval(-90 * 86400)
+        for start in stride(from: 0, to: count, by: 500) {
+            let batch = (start..<min(start + 500, count)).map { number in
+                let text = (0..<Int.random(in: 1...25)).map { _ in words.randomElement()! }.joined(separator: " ")
+                return message("x\(number)", number % 2 == 0 ? "demo-long" : others[number / 2 % others.count],
+                               number % 5 == 0 ? me : "demo-ola", text, end.addingTimeInterval(Double(number - count) * 60))
+            }
+            try await store.save(batch)
+        }
     }
 
     /// The history event for `-demoHistory <state>`: needs_pin, wrong_pin, restoring,
@@ -114,10 +184,8 @@ enum Demo {
     }
 
     // MARK: Builders
-    //
-    // LightCore's types decode from the core's JSON and have no other initialiser,
-    // so the demo builds that JSON.
 
+    /// An `Event` decodes from core's JSON and has no other initialiser, so the demo builds that JSON.
     private static func decode<T: Decodable>(_ type: T.Type, _ json: [String: Any]) -> T {
         do {
             return try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: json))
@@ -126,26 +194,16 @@ enum Demo {
         }
     }
 
-    private static func message(_ id: String, _ thread: String, _ sender: String, _ text: String, _ date: Date) -> Message {
-        decode(Message.self, [
-            "id": id, "thread_id": thread, "sender_id": sender, "text": text,
-            "timestamp_ms": Int64(date.timeIntervalSince1970 * 1000), "encrypted": false,
-        ])
+    private nonisolated static func message(_ id: String, _ chat: String, _ sender: String, _ text: String, _ date: Date) -> Message {
+        Message(id: id, chatID: chat, senderID: sender, text: text, timestamp: date)
     }
 
-    private static func chat(_ id: String, _ name: String, _ kind: Chat.Kind, encrypted: Bool = false, last: Date,
-                             participants: [String], preview: (kind: String, text: String?, sender: String)?) -> Chat {
-        var json: [String: Any] = [
-            "id": id, "name": name, "kind": kind.rawValue, "encrypted": encrypted,
-            "last_activity_ms": Int64(last.timeIntervalSince1970 * 1000),
-            "participants": participants.map { ["id": $0, "name": $0 == me ? "Demo User" : people[$0] ?? ""] },
-        ]
-        if let preview {
-            var p: [String: Any] = ["kind": preview.kind, "sender_id": preview.sender]
-            if let text = preview.text { p["text"] = text }
-            json["preview"] = p
-        }
-        return decode(Chat.self, json)
+    private nonisolated static func chat(_ id: String, _ name: String, _ kind: Chat.Kind, encrypted: Bool = false, last: Date,
+                                         participants: [String],
+                                         preview: (kind: String, text: String?, sender: String)?) -> Chat {
+        Chat(id: id, name: name, kind: kind, encrypted: encrypted, lastActivity: last,
+             preview: preview.map { StoredPreview(kind: .init(rawValue: $0.kind)!, text: $0.text, senderID: $0.sender) },
+             participants: participants.map { StoredParticipant(id: $0, name: $0 == me ? accountName : people[$0] ?? "") })
     }
 }
 #endif

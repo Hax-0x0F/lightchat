@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LightCore
+import LightStore
 import Testing
 @testable import Lightchat
 
@@ -68,26 +69,28 @@ struct HistoryTests {
 
     // MARK: Unread counts and order
 
-    @Test func historyMessagesDoNotChangeUnreadCountsOrTheChatOrder() throws {
+    @Test func historyMessagesDoNotChangeUnreadCountsOrTheChatOrder() async throws {
         defer { NSApplication.shared.dockTile.badgeLabel = nil }
         try model.handle(threadsEvent(["a", "b", "c"]))
         let order = model.chats.map(\.id)
 
         // A live message from someone else counts: the control for what follows.
         try model.handle(messageEvent("live", thread: "a", at: 5000))
+        await model.store?.settle()
         #expect(model.unread == ["a": 1])
 
         // Restored messages, in the same chat and in others, count for nothing.
         try model.handle(messageEvent("old1", thread: "a", at: 10, history: true))
         try model.handle(messageEvent("old2", thread: "b", at: 11, history: true))
         try model.handle(messageEvent("old3", thread: "c", from: "me", at: 12, history: true))
+        await model.store?.settle()
         #expect(model.unread == ["a": 1])
         #expect(model.totalUnread == 1)
         #expect(model.chats.map(\.id) == order)
-        #expect(model.messages["b"]?.map(\.id) == ["old2"])
+        #expect(await model.shown(in: "b") == ["old2"])
     }
 
-    @Test func aRestoreOf250MessagesKeepsEachChatSortedAndWithoutDuplicates() throws {
+    @Test func aRestoreOf250MessagesKeepsEachChatSortedAndWithoutDuplicates() async throws {
         defer { NSApplication.shared.dockTile.badgeLabel = nil }
         let chats = ["a", "b", "c", "d", "e"]
         try model.handle(threadsEvent(chats))
@@ -108,21 +111,23 @@ struct HistoryTests {
             try model.handle(messageEvent(arrival.id, thread: arrival.thread, at: arrival.at, history: true))
         }
         for chat in chats {
-            let list = try #require(model.messages[chat])
-            #expect(list.count == 50)
+            #expect(await model.shown(in: chat).count == 50)
+            let list = try #require(model.openChat?.messages)
             #expect(list.map(\.timestamp) == list.map(\.timestamp).sorted())
             #expect(Set(list.map(\.id)).count == 50)
         }
         #expect(model.totalUnread == 0)
     }
 
-    @Test func messagesWithTheSameTimeKeepTheirArrivalOrder() throws {
+    @Test(arguments: [true, false])
+    func messagesWithTheSameTimeKeepTheirArrivalOrder(whileOpen: Bool) async throws {
+        if whileOpen { #expect(await model.shown(in: "a") == []) }
         for id in ["first", "second", "third"] {
             try model.handle(messageEvent(id, thread: "a", at: 500, history: true))
         }
         try model.handle(messageEvent("earlier", thread: "a", at: 100, history: true))
         try model.handle(messageEvent("later", thread: "a", at: 900))
-        #expect(model.messages["a"]?.map(\.id) == ["earlier", "first", "second", "third", "later"])
+        #expect(await model.shown(in: "a") == ["earlier", "first", "second", "third", "later"])
     }
 
     // MARK: The prompt
@@ -237,7 +242,7 @@ struct ReadReceiptTests {
         var calls: [Call] = []
         var fails = false
 
-        func markRead(_ messages: [ReadMessage], in chatID: String) async throws {
+        func markRead(_ messages: [ReadMark], in chatID: String) async throws {
             calls.append(Call(chat: chatID, ids: messages.map(\.id)))
             if fails { throw MarkReadError(description: "not connected") }
         }
@@ -278,8 +283,9 @@ struct ReadReceiptTests {
         try model.handle(event(#"{"type":"message","message":{"id":"\#(id)","thread_id":"\#(chat)","sender_id":"\#(sender)","text":"x","timestamp_ms":\#(seconds * 1000),"encrypted":true,"history":\#(history),"pinned":\#(pinned)}}"#))
     }
 
-    /// The reports made so far, once the latest one ended.
+    /// The reports made so far, once the store has nothing left to do and the latest one ended.
     private func reports() async -> [FakeMarker.Call] {
+        await model.store?.settle()
         await model.readReport?.value
         return marker.calls
     }
@@ -324,8 +330,8 @@ struct ReadReceiptTests {
 
         // A message in another chat is counted and not reported.
         try arrive("3", in: "b", at: 201)
-        #expect(model.unread == ["b": 1])
         #expect(await reports().count == 3)
+        #expect(model.unread == ["b": 1])
 
         // Own messages, from the phone for instance, are no reason to report.
         try arrive("4", from: "me", at: 202)
@@ -337,6 +343,7 @@ struct ReadReceiptTests {
         front.isInFront = false
         model.selection = "a"
         try arrive("1", at: 200)
+        #expect(await reports() == [])
         model.readSelection()
         #expect(await reports() == [])
         #expect(model.unread == ["a": 1])
@@ -367,6 +374,7 @@ struct ReadReceiptTests {
         defer { clearBadge() }
         front.isInFront = false
         try arrive("1", at: 200)
+        #expect(await reports() == [])
         front.isInFront = true
         marker.fails = true
         model.selection = "a"
@@ -379,10 +387,61 @@ struct ReadReceiptTests {
         #expect(await reports() == [call("a", "1"), call("a", "1")])
     }
 
-    @Test func aModelWithNoSessionReportsNothing() {
+    @Test func theFirstReportWaitsForThePageAndNamesItsMessages() async throws {
+        defer { clearBadge() }
+        front.isInFront = false
+        try arrive("1", at: 200)
+        try arrive("2", at: 201)
+        try arrive("mine", from: "me", at: 202)
+        #expect(await reports() == [])
+        front.isInFront = true
+        model.selection = "a"
+        #expect(model.readReport == nil) // the messages are still in the store
+        #expect(await reports() == [call("a", "1", "2")])
+    }
+
+    @Test func messagesFromAnEarlierLaunchGoAlongAndCauseNoReport() async throws {
+        defer { clearBadge() }
+        let location = StoreLocation.temporary()
+        defer { location.remove() }
+        // An earlier launch: more than a page, so that an older page exists.
+        let earlier = AppModel(storeLocation: location)
+        try earlier.handle(event(#"{"type":"account","account":{"id":"me","name":"Test User"}}"#))
+        for number in 1...60 {
+            try earlier.handle(event(#"{"type":"message","message":{"id":"m\#(number)","thread_id":"a","sender_id":"other","text":"x","timestamp_ms":\#(number * 1000),"encrypted":true}}"#))
+        }
+        await earlier.prepareToQuit()
+
+        let model = AppModel(storeLocation: location)
+        model.readMarker = marker
+        model.isInFront = { true }
+        try model.handle(event(#"{"type":"account","account":{"id":"me","name":"Test User"}}"#))
+        try model.handle(event(#"{"type":"threads","threads":[{"id":"a","name":"Chat","kind":"direct","encrypted":true,"last_activity_ms":60000}]}"#))
+        model.selection = "a"
+        await model.store?.settle()
+        await model.readReport?.value
+        let page = (11...60).map { "m\($0)" }
+        #expect(marker.calls == [.init(chat: "a", ids: page)])
+
+        // An older page is no news, and a later report leaves it out: it may be a thousand messages.
+        model.readOlder()
+        await model.store?.settle()
+        model.readSelection()
+        await model.readReport?.value
+        #expect(model.openChat?.messages.count == 60)
+        #expect(marker.calls.count == 1)
+        try model.handle(event(#"{"type":"message","message":{"id":"new","thread_id":"a","sender_id":"other","text":"x","timestamp_ms":70000,"encrypted":true}}"#))
+        await model.store?.settle()
+        await model.readReport?.value
+        #expect(marker.calls.last == .init(chat: "a", ids: ["new"]))
+    }
+
+    @Test func aModelWithNoSessionReportsNothing() async throws {
         let quiet = AppModel()
         quiet.isInFront = { true }
+        try quiet.handle(event(#"{"type":"account","account":{"id":"me","name":"Test User"}}"#))
         quiet.selection = "a"
+        await quiet.store?.settle()
         #expect(quiet.readReport == nil)
     }
 }

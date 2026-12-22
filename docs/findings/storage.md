@@ -36,7 +36,18 @@ link order cannot change which copy it uses. It does export 22 names of SQLCiphe
 
 - Evidence: `swift run store-link-check` in `swift/LightStore/LinkCheck`, a step of `scripts/check.sh`, and `nm` on
   its debug binary and on `csqlcipher.o`, 2026-12-22.
-- Confidence: confirmed (2026-12-22) for the command-line binary. The app does not link LightStore yet.
+- Confidence: confirmed (2026-12-22) for the command-line binary, and for the app by the next finding.
+
+## The app writes an encrypted file in Debug and in Release
+
+The app links LightCore's Go archive and LightStore. Its test `theFilesOfTheAppHoldNoText` saves a chat, a message and
+a chat list through the app's own code and reads the files while the store is open. Neither the database nor its
+write-ahead log has the SQLite header or the known text.
+
+- Evidence: the test inside the app, built with the Debug and with the Release configuration (the latter with
+  `ENABLE_TESTABILITY=YES`), 2026-12-22. The store of a demo run could not be read from Terminal: macOS protects the
+  app's container.
+- Confidence: confirmed (2026-12-22)
 
 ## The store takes about half a megabyte for 100,000 messages
 
@@ -60,7 +71,8 @@ SQLite's page cache is limited to 1 MB on purpose, and the last footprint includ
 - Evidence: `lightstore-probe fill` and three runs of `open`, footprint from `proc_pid_rusage`, 2026-12-22.
 - Confidence: confirmed (2026-12-22) with the file already in the system's file cache. The first opening after a
   restart of the Mac is not measured and should take longer. The app's footprint with a hidden window over an hour is
-  not measured either: that needs the app.
+  in
+  [baseline memory](baseline-memory.md).
 
 ## SQLCipher and SQLite3 Multiple Ciphers cost the same
 

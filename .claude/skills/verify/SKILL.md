@@ -15,6 +15,7 @@ fails at random stops being run.
 
    ```sh
    scripts/build-core.sh
+   swift/LightStore/build-sqlcipher.sh
    dd=$(mktemp -d)
    xcodebuild -project app/Lightchat/Lightchat.xcodeproj -scheme Lightchat -configuration Debug \
        -destination 'platform=macOS' -derivedDataPath "$dd" build

@@ -1,28 +1,30 @@
-import LightCore
+import LightStore
 import SwiftUI
 
-/// One chat's messages since launch. Older history comes with the history
-/// store (ADR 0004).
+/// The selected chat: its newest messages from the store, and older ones as the
+/// person scrolls up.
 struct ChatView: View {
     @Environment(AppModel.self) private var model
     let chat: Chat
 
     var body: some View {
-        let messages = model.messages[chat.id] ?? []
-        let pinned = model.pinned[chat.id]
+        // Nil for the moment the store takes to read the newest page.
+        let open = model.openChat.flatMap { $0.id == chat.id && $0.isLoaded ? $0 : nil }
         // The pinned bar is part of the layout, not an overlay: the transcript
         // starts under it, so no bubble scrolls beneath it and shows through.
         VStack(spacing: 0) {
-            if let pinned {
+            if let pinned = open?.pinned {
                 PinnedBar(message: pinned)
             }
-            if messages.isEmpty {
+            if let open, !open.messages.isEmpty {
+                Transcript(chat: chat, messages: open.messages)
+                    .id(chat.id)
+            } else if open == nil {
+                Color.clear
+            } else {
                 ContentUnavailableView("No New Messages", systemImage: "text.bubble",
                                        description: Text("Messages that arrive while Lightchat runs appear here."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Transcript(chat: chat, messages: messages)
-                    .id(chat.id)
             }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
