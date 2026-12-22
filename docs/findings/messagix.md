@@ -126,3 +126,69 @@ with. Core stores that key beside it (ADR 0007).
   `v0.2612.0-14` for the recovery-code option. `core/session/history.go` follows these files.
 - Confidence: likely (2026-12-18). Read in code and tested against fakes only. The owner's live run with
   `lightcore-probe --history-pin` has not happened yet.
+
+## After an outage the plain connection retries every 20 seconds at most
+
+messagix sends a ping every 10 seconds and drops the socket after 30 seconds without a pong. The first new
+attempt follows at once if the connection had lasted 2 minutes. Later waits double, by default up to 5 minutes:
+in a simulated outage of 10 minutes the last wait was 4m16s, and in one of an hour it was 5 minutes. The app
+could stay offline that long with the network back. `ForceReconnect` does not help, because it closes an open
+socket and leaves a running wait alone. `core/session/reconnect.go` lowers `messagix.MaxConnectBackoff` to 20
+seconds. An attempt that hangs is cut off after 20 seconds, so the connection should be back within about 45
+seconds of the network.
+
+The limit covers the socket only. A session that starts without a network ends, because the messages page
+cannot load and `run` returns. messagix also stops for good when Meta closes the socket as unauthorized, and
+keeps failing when it cannot sync database 1. mautrix-meta reloads the messages page in both cases, and core
+does not.
+
+- Evidence: `pkg/messagix/client.go` and `dgw/socket.go` at `v0.2612.0`. The waits come from messagix's own
+  loop on a fake clock with a network that fails every request
+  (`TestPlainConnectionKeepsTryingWithinTheLimit`), run with and without the lower limit, 2026-12-22.
+- Confidence: likely (2026-12-22). A real outage is unchecked until the owner's live check.
+
+## whatsmeow takes 3 minutes to drop a dead socket, and core shortens that to one failed ping
+
+whatsmeow pings every 20 to 30 seconds and waits 10 seconds for the answer. By default it drops the socket only
+after 3 minutes of failed pings, so after a sleep or a change of network the encrypted connection could look
+alive that long. It then waits 2 seconds more after each failed attempt, without a limit: 48 seconds at the end
+of a simulated outage of 10 minutes, 1m58s after an hour. `core/session/reconnect.go` drops the socket at the
+first ping without an answer and limits the wait to 20 seconds. Noticing a dead socket should then take at most
+45 seconds, 5 of them for whatsmeow's attempt to close it properly, and the first new attempt follows at once.
+
+A first connect that fails on the network is retried, because `PrepareE2EEClient` sets `InitialAutoReconnect`.
+Two cases ended encrypted chats until the next start. One was a first connect answered with an HTTP error such as
+403. The other was a failed refresh of the crypto auth token (CAT), which whatsmeow treats as final. Core now
+tries again after 2 seconds, doubling up to 5 minutes: the limit is higher because Meta may be refusing. A
+logged-out device, a session replaced by another process and a ban stay final and are logged with their reason.
+
+- Evidence: `client.go`, `keepalive.go` and `connectionevents.go` in whatsmeow at `64f1e9c15737`, and
+  `pkg/messagix/e2ee-client.go` at `v0.2612.0`. The waits come from whatsmeow's own loop on a fake clock, as above
+  (`core/session/reconnect_test.go`), 2026-12-22.
+- Confidence: likely (2026-12-22). Read in code and simulated. The time to notice a dead socket is added up
+  from the timeouts and was not measured.
+
+## Go's timers stand still while the Mac sleeps
+
+A wait that was running when the Mac fell asleep goes on after wake with the time it had left. On macOS Go reads
+`mach_absolute_time`, which stops during sleep, and its timers fire by that clock. On the development Mac it was
+4.85 hours behind `mach_continuous_time`, which counts sleep, 25 hours after boot. A connection that died during
+sleep is therefore noticed only after wake, by the next ping. The time offline in core's log uses the wall
+clock, but it starts when the loss is noticed, so it leaves out the sleep itself.
+
+- Evidence: `nanotime1` and `semasleep` in the runtime of Go 1.27.5, and both clocks read through `ctypes`,
+  2026-12-22.
+- Confidence: confirmed (2026-12-22) for the clock. That the connections resume this way after a real sleep is
+  unchecked.
+
+## Core does not report live tables back, so a reconnect syncs from an old cursor
+
+messagix leaves it to its caller to pass each table from the socket to `PostHandlePublishResponse`, which moves
+the sync cursor and the thread ranges on. mautrix-meta does so and core does not. After a reconnect messagix
+asks for everything since the last sync it ran itself. Messages sent during the outage should be included, along
+with older ones the app already has and skips by ID. The missing call may also be why no range of encrypted
+threads arrived within 30 seconds (see the finding on hybrid threads).
+
+- Evidence: `handleFrame`, `recursivelySyncSocketData` and `WaitForThreadRange` in `pkg/messagix`, and
+  `handleParsedTable` in `pkg/connector`, at `v0.2612.0`, 2026-12-22.
+- Confidence: likely (2026-12-22). Read in code only.

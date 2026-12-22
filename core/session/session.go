@@ -242,20 +242,24 @@ func (r *runner) run(ctx context.Context) error {
 	r.applyTable(tbl)
 
 	connected := make(chan struct{}, 1)
+	plain := &link{log: r.log.With().Str("connection", "plain").Logger()}
 	cli.SetEventHandler(func(_ context.Context, raw any) {
 		switch evt := raw.(type) {
 		case *table.LSTable:
 			r.log.Debug().Strs("table_fields", evt.NonNilFields()).Msg("Socket table")
 			r.applyTable(evt)
 		case *messagix.ConnectedEvent, *messagix.ReconnectedEvent:
+			plain.up()
 			r.emit(Event{Type: EventConnected})
 			select {
 			case connected <- struct{}{}:
 			default:
 			}
 		case *messagix.TransientDisconnectEvent:
+			plain.lost()
 			r.emit(Event{Type: EventDisconnected, Error: errString(evt.Err)})
 		case *messagix.PermanentErrorEvent:
+			plain.lost()
 			r.emit(Event{Type: EventError, Error: errString(evt.Err)})
 		}
 	})
@@ -430,8 +434,9 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 			r.emit(Event{Type: EventError, Error: "the encryption device was logged out"})
 		}
 	})
-	if err := e2ee.Connect(); err != nil {
-		return nil, fmt.Errorf("connect: %w", err)
+	if err := connectEncrypted(ctx, e2ee, r.log.With().Str("connection", "encrypted").Logger()); err != nil {
+		// connectEncrypted goes on trying, so the session keeps the client.
+		r.emit(Event{Type: EventError, Error: "encrypted chats: connect: " + err.Error()})
 	}
 	return e2ee, nil
 }
