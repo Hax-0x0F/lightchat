@@ -27,7 +27,10 @@ final class AppModel {
     private(set) var pinned: [String: Message] = [:]
     private(set) var unread: [String: Int] = [:]
     var selection: Chat.ID? {
-        didSet { markRead(selection) }
+        didSet {
+            clearUnread(selection)
+            readSelection()
+        }
     }
 
     /// Where restoring encrypted history stands; nil until core says.
@@ -37,6 +40,15 @@ final class AppModel {
     var isPINSheetPresented = false
     /// What a PIN goes to. Set with the session; tests set a fake.
     @ObservationIgnored var historyRestorer: (any HistoryRestorer)?
+    /// What tells Meta a chat was read. Set with the session; tests set a fake.
+    @ObservationIgnored var readMarker: (any ReadMarker)?
+    /// The latest report, so a test can wait for it.
+    @ObservationIgnored private(set) var readReport: Task<Void, Never>?
+    @ObservationIgnored private var readReports = ReadReports()
+    /// The main window, which `MainView` hands over.
+    @ObservationIgnored weak var mainWindow: NSWindow?
+    /// Tests set it: they have no window in front.
+    @ObservationIgnored var isInFront: (() -> Bool)?
 
     private var session: Session?
     @ObservationIgnored private let defaults: UserDefaults
@@ -155,6 +167,7 @@ final class AppModel {
             let session = try Session(configuration: configuration)
             self.session = session
             historyRestorer = session
+            readMarker = session
             eventsTask = Task { [weak self] in
                 for await event in session.events {
                     self?.handle(event)
@@ -174,6 +187,8 @@ final class AppModel {
         }
         session = nil
         historyRestorer = nil
+        readMarker = nil
+        readReports = ReadReports()
     }
 
     func handle(_ event: Event) {
@@ -218,8 +233,10 @@ final class AppModel {
         // and nothing here moves its chat, which stays where core put it. The
         // notifications (#27) take the same rule.
         guard !message.history else { return }
-        let visible = selection == message.threadID && NSApplication.shared.isActive
-        if !isOwn(message) && !visible {
+        guard !isOwn(message) else { return }
+        if selection == message.threadID && seesSelection {
+            readSelection()
+        } else {
             unread[message.threadID, default: 0] += 1
             updateBadge()
         }
@@ -246,10 +263,43 @@ final class AppModel {
         return low
     }
 
-    private func markRead(_ id: Chat.ID?) {
+    // MARK: Read state
+
+    /// Whether the person can see the selected chat: the app is active and its
+    /// main window is open, not closed or minimized.
+    private var seesSelection: Bool {
+        isInFront?() ?? (NSApplication.shared.isActive && mainWindow?.isVisible == true)
+    }
+
+    /// Counts the selected chat as read if the person can see it: its count
+    /// clears and Meta hears of it. Called when the selection changes and when
+    /// the app or its window comes to the front.
+    func readSelection() {
+        guard let selection, seesSelection else { return }
+        clearUnread(selection)
+        reportRead(selection)
+    }
+
+    private func clearUnread(_ id: Chat.ID?) {
         guard let id, unread[id] != nil else { return }
         unread[id] = nil
         updateBadge()
+    }
+
+    /// Tells Meta the chat was read, without holding up the caller. Core logs a
+    /// failure; the person is not told, and the next read tries again.
+    private func reportRead(_ id: Chat.ID) {
+        guard let readMarker,
+              let read = readReports.take(chatID: id, lastActivity: chat(id)?.lastActivity,
+                                          held: messages[id] ?? [], account: accountID)
+        else { return }
+        readReport = Task {
+            do {
+                try await readMarker.markRead(read, in: id)
+            } catch {
+                readReports.forget(chatID: id)
+            }
+        }
     }
 
     private func updateBadge() {

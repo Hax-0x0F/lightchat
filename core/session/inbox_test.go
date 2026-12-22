@@ -107,3 +107,19 @@ func TestInboxUpsertKeepsKnownFields(t *testing.T) {
 		t.Fatalf("snapshot = %+v", got)
 	}
 }
+
+func TestInboxKnowsThePlainKeyOfAMappedChatOnly(t *testing.T) {
+	in := newInbox()
+	in.apply(&table.LSTable{LSVerifyHybridThreadExists: []*table.LSVerifyHybridThreadExists{
+		{ThreadKey: 1000, ThreadJID: 555, ThreadType: table.ONE_TO_ONE, LastActivityTimestampMS: 1},
+	}})
+	in.seen("777", false, 2)
+	if key, ok := in.plainKey("555"); !ok || key != 1000 {
+		t.Errorf("mapped chat: %d, %v", key, ok)
+	}
+	for _, id := range []string{"777", "1000", "junk"} {
+		if key, ok := in.plainKey(id); ok {
+			t.Errorf("%s: plain key %d, want none", id, key)
+		}
+	}
+}

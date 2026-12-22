@@ -6,6 +6,7 @@ import SwiftUI
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         @Bindable var model = model
@@ -34,6 +35,12 @@ struct MainView: View {
             HistoryPINSheet()
         }
         .onAppear { model.remember(openWindow) }
+        .background(WindowReader { model.mainWindow = $0 })
+        // A window opened again or brought back from the Dock shows the
+        // selected chat without the app becoming active.
+        .onChange(of: appearsActive) {
+            if appearsActive { model.readSelection() }
+        }
     }
 
     /// The connection status wins over the participant count: a problem must stay visible.
@@ -49,4 +56,26 @@ struct MainView: View {
         case .offline(let reason): reason
         }
     }
+}
+
+/// Hands over the window its view is in; SwiftUI does not name it.
+private struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+
+    final class Probe: NSView {
+        var found: ((NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { found?(window) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.found = found
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {}
 }

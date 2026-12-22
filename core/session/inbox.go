@@ -243,6 +243,23 @@ func (in *inbox) addParticipant(key, contact int64, nickname string) bool {
 	return true
 }
 
+// plainKey is the plain thread key of the encrypted chat with the given Thread
+// ID. It is known only for a chat Meta moved from a plain thread.
+func (in *inbox) plainKey(id string) (int64, bool) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	for key, jid := range in.jidFor {
+		if jid == n {
+			return key, true
+		}
+	}
+	return 0, false
+}
+
 // keyFor turns a Thread ID into the key of threads. Callers hold mu.
 func (in *inbox) keyFor(id int64) int64 {
 	for k, jid := range in.jidFor {

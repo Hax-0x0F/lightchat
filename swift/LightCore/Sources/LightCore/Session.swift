@@ -98,6 +98,44 @@ public struct SendError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Why a chat was not marked read on Meta: core's text, in English, for the
+/// log. The person is not told.
+public struct MarkReadError: Error, Equatable, CustomStringConvertible {
+    public let description: String
+
+    public init(description: String) {
+        self.description = description
+    }
+}
+
+/// A message the person has read (`ReadMessage` in core/session/read.go). Core
+/// keeps no messages, so the app passes back what it read.
+public struct ReadMessage: Encodable, Sendable, Equatable {
+    public let id: String
+    public let senderID: String
+    public let timestamp: Date
+
+    public init(_ message: Message) {
+        id = message.id
+        senderID = message.senderID
+        timestamp = message.timestamp
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case senderID = "sender_id"
+        case timestamp = "timestamp_ms"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(senderID, forKey: .senderID)
+        // Rounded: a time decoded from milliseconds must give the same ones back.
+        try c.encode(Int64((timestamp.timeIntervalSince1970 * 1000).rounded()), forKey: .timestamp)
+    }
+}
+
 /// Why restoring encrypted history did not start. Once it starts, the
 /// outcome, a wrong PIN included, arrives as an event with `history` set.
 public enum RestoreHistoryError: Error, Equatable, CustomStringConvertible {
@@ -177,6 +215,35 @@ public final class Session: Sendable {
         }
         defer { lc_free(result) }
         return try JSONDecoder().decode(Message.self, from: Data(String(cString: result).utf8))
+    }
+
+    /// Tells Meta that the chat with `chatID` has been read, which the other
+    /// participants see. `messages` are the ones read; pass none for a chat no
+    /// message of which is held, and core takes its last activity. Takes as
+    /// long as Meta needs to answer, up to about 45 seconds.
+    public func markRead(_ messages: [ReadMessage], in chatID: String) async throws {
+        let handle = handle
+        // The call blocks while it waits for Meta. Several can run at once, so
+        // they stay off Swift's cooperative threads.
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(with: Result { try Session.markRead(messages, in: chatID, handle: handle) })
+            }
+        }
+    }
+
+    static func markRead(_ messages: [ReadMessage], in chatID: String, handle: Int64) throws {
+        let json = String(decoding: try JSONEncoder().encode(messages), as: UTF8.self)
+        var errorOut: UnsafeMutablePointer<CChar>?
+        let result = chatID.withCString { chat in
+            json.withCString { list in
+                lc_mark_read(handle, UnsafeMutablePointer(mutating: chat), UnsafeMutablePointer(mutating: list), &errorOut)
+            }
+        }
+        guard result != 0 else { return }
+        let message = errorOut.map { String(cString: $0) } ?? "lightcore did not mark the chat read"
+        if let errorOut { lc_free(errorOut) }
+        throw MarkReadError(description: message)
     }
 
     /// Starts restoring encrypted history with the history PIN and returns at
