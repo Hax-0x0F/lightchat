@@ -139,8 +139,9 @@ For example (examples in code blocks are not rules):
 ### Thumbnail
 
 - **Status:** not shown
-- **Is:** a small version of a photo that Meta sends next to the full one, or inside the message.
-- **Is not:** a preview, which is the summary of a chat's last message, or a photo the app scaled down itself.
+- **Is:** the small version of a photo that the transcript shows. The app keeps one per photo in the message store. It is
+  the small version Meta sends, or the photo scaled down by the app.
+- **Is not:** a preview, which is the summary of a chat's last message, or the full photo, which the app never keeps.
 
 ### Media key
 
@@ -157,5 +158,7 @@ For example (examples in code blocks are not rules):
 
 ### View-once photo
 
-- **Status:** undecided: the interface does not name it yet.
-- **Is:** a photo or video whose sender lets the others open it once, or once more as a replay.
+- **Status:** undecided: the interface uses the English term and a literal translation until the user chooses.
+- **PL:** zdjęcie do jednokrotnego wyświetlenia (proposed)
+- **Is:** a photo or video whose sender lets the others open it once, or once more as a replay. Lightchat names it and
+  cannot open it.

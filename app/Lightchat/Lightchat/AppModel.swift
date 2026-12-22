@@ -11,6 +11,7 @@ import SwiftUI
 @Observable
 final class AppModel {
     static let mainWindowID = "main"
+    static let photoWindowID = "photo"
 
     enum Phase: Equatable {
         case signedOut
@@ -47,6 +48,10 @@ final class AppModel {
     @ObservationIgnored var historyRestorer: (any HistoryRestorer)?
     /// What tells Meta a chat was read. Set with the session; tests set a fake.
     @ObservationIgnored var readMarker: (any ReadMarker)?
+    /// The pictures of the open chat.
+    let photos = Photos()
+    /// The full photo in the photo window; nil while that is closed.
+    private(set) var openPhoto: OpenPhoto?
     /// The latest report, so a test can wait for it.
     @ObservationIgnored private(set) var readReport: Task<Void, Never>?
     @ObservationIgnored private var readReports = ReadReports()
@@ -131,6 +136,8 @@ final class AppModel {
         accountID = Demo.accountID
         accountName = Demo.accountName
         store = StoreQueue(account: Demo.accountID, location: demo.storeLocation) { [weak self] in self?.take($0) }
+        photos.use(store)
+        photos.downloader = demo.photos
         if let event = Demo.historyEvent(arguments: CommandLine.arguments) {
             handle(event)
             // The states after a submitted PIN show in the sheet, as they would live.
@@ -200,6 +207,8 @@ final class AppModel {
     /// Empties what belongs to the account and its store.
     private func forgetAccount() {
         store = nil
+        photos.use(nil)
+        openPhoto = nil
         accountID = nil
         chats = []
         newest = [:]
@@ -234,6 +243,7 @@ final class AppModel {
         // The account is in use again: a deletion that failed must not run at a later start.
         if defaults.string(forKey: Self.signedOutKey) == account { defaults.removeObject(forKey: Self.signedOutKey) }
         store = StoreQueue(account: account, location: storeLocation, after: storeEnding) { [weak self] in self?.take($0) }
+        photos.use(store)
         // A chat selected before is one of this account: read it now.
         if let selection { store?.read(selection) }
     }
@@ -266,6 +276,8 @@ final class AppModel {
             // An undecryptable copy of a known message changed nothing in the store.
             noteNewest(zip(messages, isNew).filter { $1 || !$0.undecryptable }.map(\.0))
             openChat?.add(messages, isNew: isNew)
+            // A restored message is old: its photos are fetched when they come into view.
+            photos.arrived(messages.filter { !$0.history })
             self.unread = unread
             arrived(zip(messages, isNew).filter(\.1).map(\.0))
         case .read(let chatID):
@@ -328,6 +340,7 @@ final class AppModel {
             self.session = session
             historyRestorer = session
             readMarker = session
+            photos.downloader = session
             eventsTask = Task { [weak self] in
                 for await event in session.events {
                     self?.handle(event)
@@ -348,6 +361,7 @@ final class AppModel {
         session = nil
         historyRestorer = nil
         readMarker = nil
+        photos.downloader = nil
         readReports = ReadReports()
         hasCurrentChats = false
         isAccountConfirmed = false
@@ -383,6 +397,7 @@ final class AppModel {
             }
         case .connected:
             phase = .online
+            photos.reconnected()
         case .history:
             if let status = event.history { update(history: status) }
         case .encryptedConnected, .unknown:
@@ -477,6 +492,19 @@ final class AppModel {
         receive(Message(message))
     }
 
+    // MARK: Photos
+
+    /// Shows the full photo in a window of its own.
+    func open(_ photo: Photo, of message: Message, name: String?) {
+        openPhoto = OpenPhoto(photo.id, timestamp: message.timestamp, name: name, photos: photos)
+        openWindow?(id: Self.photoWindowID)
+    }
+
+    /// The photo window has closed: the full photo leaves memory.
+    func closePhoto() {
+        openPhoto = nil
+    }
+
     // MARK: Encrypted chats PIN
 
     /// Whether Settings can open the sheet: core waits for a PIN.
@@ -494,6 +522,7 @@ final class AppModel {
             history = .restoring
         case .restored:
             history = .restored
+            photos.historyRestored()
             isPINSheetPresented = false
             skippedPIN = false
         case .pinLimit:

@@ -694,6 +694,281 @@
           }
         }
       }
+    },
+    "Photo" : {
+      "comment" : "Name of a photo: in the chat list for one without a caption, title of the photo window, VoiceOver label.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie"
+          }
+        }
+      }
+    },
+    "Video" : {
+      "comment" : "Name of an attachment: a video.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wideo"
+          }
+        }
+      }
+    },
+    "Sticker" : {
+      "comment" : "Name of an attachment: a sticker.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Naklejka"
+          }
+        }
+      }
+    },
+    "GIF" : {
+      "comment" : "Name of an attachment: an animated picture.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "GIF"
+          }
+        }
+      }
+    },
+    "Voice Message" : {
+      "comment" : "Name of an attachment: a recorded voice message.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wiadomość głosowa"
+          }
+        }
+      }
+    },
+    "File" : {
+      "comment" : "Name of an attachment: a file without a name of its own.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Plik"
+          }
+        }
+      }
+    },
+    "Link" : {
+      "comment" : "Name of an attachment: a link preview without a title.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Link"
+          }
+        }
+      }
+    },
+    "View-once photo" : {
+      "comment" : "A photo its sender let the others open once. Lightchat only names it.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie do jednokrotnego wyświetlenia"
+          }
+        }
+      }
+    },
+    "View-once video" : {
+      "comment" : "A video its sender let the others open once. Lightchat only names it.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wideo do jednokrotnego wyświetlenia"
+          }
+        }
+      }
+    },
+    "Your photo" : {
+      "comment" : "VoiceOver label of a photo the person sent.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Twoje zdjęcie"
+          }
+        }
+      }
+    },
+    "Your photo %lld of %lld" : {
+      "comment" : "VoiceOver label of one of several photos in one message the person sent: its number and how many there are.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Twoje zdjęcie %1$lld z %2$lld"
+          }
+        }
+      }
+    },
+    "Photo from %@" : {
+      "comment" : "VoiceOver label of a photo; the variable is the sender's name.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie, nadawca: %@"
+          }
+        }
+      }
+    },
+    "Photo %lld of %lld from %@" : {
+      "comment" : "VoiceOver label of one of several photos in one message: its number, how many there are, the sender's name.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie %1$lld z %2$lld, nadawca: %3$@"
+          }
+        }
+      }
+    },
+    "Photo %lld of %lld" : {
+      "comment" : "VoiceOver label of one of several photos in one message whose sender has no known name.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie %1$lld z %2$lld"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "comment" : "VoiceOver label of a photo with a caption: the label of the photo, then the caption.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Loading…" : {
+      "comment" : "VoiceOver value of a photo that is being downloaded.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Wczytuję…"
+          }
+        }
+      }
+    },
+    "Photo no longer available" : {
+      "comment" : "In place of a photo that expired or was removed.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie nie jest już dostępne"
+          }
+        }
+      }
+    },
+    "Photo too large to show" : {
+      "comment" : "In place of a photo over the size limit.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie jest za duże, aby je wyświetlić"
+          }
+        }
+      }
+    },
+    "Not loaded. Click to try again." : {
+      "comment" : "In place of a photo whose download failed; the whole area is a button.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie wczytano. Kliknij, aby spróbować ponownie."
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "comment" : "Button of the photo window: copies the photo.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Kopiuj"
+          }
+        }
+      }
+    },
+    "Save As…" : {
+      "comment" : "Button of the photo window: asks where to save the photo.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zachowaj jako…"
+          }
+        }
+      }
+    },
+    "The photo was not saved." : {
+      "comment" : "Alert after Save As failed.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie zachowano zdjęcia."
+          }
+        }
+      }
+    },
+    "The photo could not be loaded." : {
+      "comment" : "In the photo window after the download failed, above the Try Again button.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nie udało się wczytać zdjęcia."
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "comment" : "Button of the photo window after the download failed.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Spróbuj ponownie"
+          }
+        }
+      }
+    },
+    "Photo %@" : {
+      "comment" : "Suggested file name for Save As; the variable is the date and time of the message.",
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zdjęcie %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.3"

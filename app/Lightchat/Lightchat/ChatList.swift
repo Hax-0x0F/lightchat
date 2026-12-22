@@ -1,3 +1,4 @@
+import LightCore
 import LightStore
 import SwiftUI
 
@@ -71,6 +72,8 @@ struct ChatPreview: Equatable {
     var kind: StoredPreview.Kind
     var text: String?
     var senderID: String?
+    /// What a message without text carries, when it came from the store: Meta's list does not say.
+    var attachment: AttachmentKind?
 
     init(_ preview: StoredPreview) {
         kind = preview.kind
@@ -83,6 +86,7 @@ struct ChatPreview: Equatable {
         // A row shows two lines. The rest of a long message stays in the store.
         text = String(message.text.prefix(300))
         senderID = message.senderID
+        attachment = message.attachments.first?.type
     }
 }
 
@@ -128,7 +132,7 @@ extension ChatRow {
             guard !text.isEmpty else { return nil }
             body = AttributedString(text)
         case .attachment:
-            body = AttributedString(String(localized: "Attachment"))
+            body = AttributedString(String(localized: (preview.attachment ?? .other).name))
             body.inlinePresentationIntent = .emphasized
         case .undecryptable:
             body = AttributedString(String(localized: "Encrypted message"))
