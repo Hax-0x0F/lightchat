@@ -191,7 +191,7 @@ func TestEncryptedContentKinds(t *testing.T) {
 				Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{Content: c.content},
 			},
 		}}
-		if gotText, kind := e2eeContent(evt); gotText != c.text || kind != c.kind {
+		if gotText, kind, _ := e2eeContent(evt); gotText != c.text || kind != c.kind {
 			t.Errorf("e2eeContent = %q, %q; want %q, %q", gotText, kind, c.text, c.kind)
 		}
 	}

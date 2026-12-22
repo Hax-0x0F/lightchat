@@ -48,6 +48,22 @@ chat's last activity. An encrypted chat that has no plain thread key and no mess
 failure is returned and logged, and core does not try again on its own. What goes to Meta:
 [finding](../docs/findings/read-state.md#marking-a-chat-read-takes-a-thread-task-and-an-encrypted-chat-also-takes-receipts).
 
+## Attachments
+
+A `message` event lists what the message carries besides its text in `attachments`: photos, videos, stickers,
+GIFs, voice messages, files and link previews, each with its kind and what Meta says about it. The caption of a
+photo is the message's text. The format is `Attachment` in `session/media.go`.
+
+`Session.Download` fetches the full photo of an attachment, or its thumbnail. Only photos can be downloaded so
+far. It takes everything from the attachment, so one from a store works after a restart. The limits are 25 MB and
+two minutes per photo, over HTTPS and only from Meta's hosts. When the address of a photo has expired, core asks
+Meta for a new one once.
+
+An attachment holds media keys and signed addresses. Core never logs them, and whoever stores an attachment must
+encrypt it. A view-once photo comes without either, so it cannot be downloaded or stored by accident.
+
+What Meta sends for each kind, and what is not confirmed yet: [finding](../docs/findings/media.md).
+
 ## Updating messagix
 
 `go.mod` pins a mautrix-meta release and copies its `replace` directives

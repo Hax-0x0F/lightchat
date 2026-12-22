@@ -113,3 +113,41 @@ For example (examples in code blocks are not rules):
   other devices, and the other participants see that it was read.
 - **Is not:** the unread count, which Lightchat keeps only in the app.
 - **PL:** potwierdzenie odczytu
+
+### Attachment
+
+- **Status:** in use
+- **Is:** anything a message carries besides its text: a photo, a video, a sticker, a link preview and so on. A
+  message can have several.
+- **Is not:** only a file. A caption is not an attachment, it is the message's text.
+- **PL:** załącznik
+
+### Caption
+
+- **Status:** in use
+- **Is:** the text sent with a photo or video. Lightchat treats it as the text of the message.
+- **PL:** podpis
+
+### Thumbnail
+
+- **Status:** not shown
+- **Is:** a small version of a photo that Meta sends next to the full one, or inside the message.
+- **Is not:** a preview, which is the summary of a chat's last message, or a photo the app scaled down itself.
+
+### Media key
+
+- **Status:** not shown
+- **Is:** the key that decrypts one file of an encrypted chat. It comes inside the message, so whoever holds the
+  message can read the file.
+- **Is not:** a key of the encryption device or the history device.
+
+### Signed address
+
+- **Status:** not shown
+- **Is:** the address of a file with Meta's signature in it. It works without a login until it expires, so it is
+  as secret as the file.
+
+### View-once photo
+
+- **Status:** undecided: the interface does not name it yet.
+- **Is:** a photo or video whose sender lets the others open it once, or once more as a replay.
