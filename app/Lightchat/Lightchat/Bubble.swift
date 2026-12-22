@@ -1,4 +1,4 @@
-import LightCore
+import LightStore
 import SwiftUI
 
 /// One message. Your own messages trail in the accent colour, those of others

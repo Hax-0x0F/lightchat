@@ -24,6 +24,20 @@ import Testing
     #expect(try await store.messages(in: "c2", limit: 10) == [message("a", chat: "c2", "other chat")])
 }
 
+@Test func savingSaysWhichMessagesWereNew() async throws {
+    let directory = try TemporaryDirectory()
+    let store = try await directory.open()
+    #expect(try await store.save([message("a"), message("b"), message("a", "again"), message("a", chat: "c2")])
+        == [true, true, false, true])
+    #expect(try await store.save([]) == [])
+    await store.close()
+
+    let reopened = try await directory.open()
+    // An undecryptable copy changes nothing, and it is not new either.
+    #expect(try await reopened.save([message("b", undecryptable: true), message("c", minute: 1)]) == [false, true])
+    #expect(try await reopened.messages(in: "c1", limit: 10) == [message("c", minute: 1), message("b"), message("a", "again")])
+}
+
 @Test func anUndecryptableCopyNeverReplacesAReadableOne() async throws {
     let directory = try TemporaryDirectory()
     let store = try await directory.open()
@@ -65,6 +79,60 @@ import Testing
     try await store.save([message("new", minute: 9), message("old", minute: 1), message("x", chat: "c2", minute: 99)])
     try await store.savePinned(message("pinned", minute: 50))
     #expect(try await store.newestMessage(in: "c1")?.id == "new")
+}
+
+@Test func unreadCountsRiseWithNewMessagesOfOthersOnly() async throws {
+    let directory = try TemporaryDirectory()
+    let store = try await directory.open()
+    var own = message("own", minute: 3)
+    own.senderID = "me"
+    try await store.save([message("a"), message("b", undecryptable: true), message("a"), own, message("old", history: true),
+                          message("x", chat: "c2")], countingUnreadFor: "me")
+    try await store.save([message("b"), message("c", chat: "c3")]) // known, and not counted
+    #expect(try await store.unreadCounts() == ["c1": 2, "c2": 1])
+
+    // A new chat list replaces the chats and keeps the counts, also of a chat it leaves out.
+    try await store.saveChats([StoredChat(id: "c1", name: "", kind: .direct, encrypted: true, lastActivity: .now)])
+    try await store.saveChats([])
+    try await store.setUnread(0, in: "c2")
+    try await store.setUnread(0, in: "c2") // nothing to clear is not an error
+    try await store.setUnread(7, in: "c4")
+    await store.close()
+    #expect(try await directory.open().unreadCounts() == ["c1": 2, "c4": 7])
+}
+
+@Test func aFailedSaveChangesNeitherMessagesNorCounts() async throws {
+    let directory = try TemporaryDirectory()
+    let store = try await directory.open()
+    try await store.save([message("a")], countingUnreadFor: "me")
+    try await store.execute("PRAGMA max_page_count = 1") // as on a full disk
+    await #expect(throws: StoreError.self) {
+        try await store.save([message("b"), message("c", String(repeating: "x", count: 100_000))], countingUnreadFor: "me")
+    }
+    #expect(try await store.messages(in: "c1", limit: 9).map(\.id) == ["a"])
+    #expect(try await store.unreadCounts() == ["c1": 1])
+}
+
+@Test func everyListedChatNamesItsNewestMessage() async throws {
+    let directory = try TemporaryDirectory()
+    let store = try await directory.open()
+    try await store.save([message("new", minute: 9), message("newer", minute: 9), message("old", minute: 1),
+                          message("x", chat: "c2"), message("y", chat: "unlisted")])
+    try await store.savePinned(message("pinned", chat: "c3", minute: 50))
+    try await store.saveChats(["c3", "c2", "c1"].map {
+        StoredChat(id: $0, name: $0, kind: .direct, encrypted: true, lastActivity: .now)
+    })
+    #expect(Set(try await store.newestMessages().map(\.id)) == ["newer", "x"])
+}
+
+@Test func aStoreInMemoryWorksLikeAFileAndIsGoneAfterwards() async throws {
+    let store = try await MessageStore.inMemory()
+    let other = try await MessageStore.inMemory()
+    #expect(try await store.save([message("a"), message("b", minute: 1), message("a")]) == [true, true, false])
+    #expect(try await store.messages(in: "c1", before: message("b", minute: 1), limit: 5) == [message("a")])
+    #expect(try await other.messages(in: "c1", limit: 5).isEmpty)
+    try await store.deleteEverything()
+    await #expect(throws: StoreError.closed) { try await store.save([message("a")]) }
 }
 
 @Test func aPinnedMessageStaysOutOfTheChat() async throws {

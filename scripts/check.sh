@@ -76,7 +76,9 @@ store_link() {
 
 # -scheme Lightchat: the shared scheme in xcshareddata/xcschemes, not an auto-generated one.
 # CODE_SIGNING_ALLOWED=NO: an unsigned build needs no team ID (AGENTS.md, Application).
+# The app links both packages, so SQLCipher's source has to be there as well as the core library.
 app_build() {
+    swift/LightStore/build-sqlcipher.sh &&
     xcodebuild -project app/Lightchat/Lightchat.xcodeproj -scheme Lightchat -configuration Debug \
         -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
 }

@@ -1,4 +1,4 @@
-import LightCore
+import LightStore
 import SwiftUI
 
 /// The main window: the chat list in a sidebar and the selected chat beside it

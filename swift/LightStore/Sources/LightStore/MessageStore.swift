@@ -6,7 +6,8 @@ import Foundation
 /// thread, and nothing read is kept in memory beyond SQLite's small page cache.
 public actor MessageStore {
     private let queue: DispatchSerialQueue
-    private let file: URL
+    /// Nil for a store in memory.
+    private let file: URL?
     /// Nil before `connect` and after `close`.
     private(set) var database: Database?
 
@@ -25,13 +26,24 @@ public actor MessageStore {
         return store
     }
 
-    private init(file: URL) {
+    /// A store that lives in memory only and is gone when it closes: what the app runs on
+    /// when it cannot use the file.
+    public static func inMemory() async throws(StoreError) -> MessageStore {
+        let store = MessageStore(file: nil)
+        // The key protects nothing here: this database never reaches a disk.
+        try await store.connect(key: Data(count: 32), migrations: Schema.migrations)
+        return store
+    }
+
+    private init(file: URL?) {
         self.file = file
         queue = DispatchSerialQueue(label: "LightStore", qos: .userInitiated)
     }
 
     private func connect(key: Data, migrations: [Migration]) throws(StoreError) {
-        try Self.files { try $0.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true) }
+        if let file {
+            try Self.files { try $0.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true) }
+        }
         let database = try Database(url: file, key: key)
         try database.migrate(migrations)
         self.database = database
@@ -46,25 +58,45 @@ public actor MessageStore {
 
     private static let messageColumns = "id, chat_id, sender_id, text, timestamp_ms, encrypted, undecryptable, history"
 
-    /// Saves a batch, all of it or none. A message the chat already holds is updated,
-    /// except that an undecryptable copy never replaces a readable one, and that the
-    /// first copy decides whether the message counts as restored history.
-    public func save(_ messages: [StoredMessage]) throws(StoreError) {
-        guard !messages.isEmpty else { return }
+    /// Saves a batch, all of it or none, and says for each message whether it is new: the
+    /// chat did not hold it before. A message the chat already holds is updated, except that
+    /// an undecryptable copy never replaces a readable one, and that the first copy decides
+    /// whether the message counts as restored history.
+    ///
+    /// With `account`, the unread count of a chat goes up in the same transaction, by one for
+    /// each new message that is neither restored history nor sent by that account.
+    @discardableResult
+    public func save(_ messages: [StoredMessage], countingUnreadFor account: String? = nil) throws(StoreError) -> [Bool] {
+        guard !messages.isEmpty else { return [] }
         let database = try connection()
+        var isNew: [Bool] = []
         try database.transaction { () throws(StoreError) in
             let insert = try database.prepare("""
                 INSERT INTO messages (\(Self.messageColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (chat_id, id) DO UPDATE SET
-                    sender_id = excluded.sender_id, text = excluded.text, timestamp_ms = excluded.timestamp_ms,
-                    encrypted = excluded.encrypted, undecryptable = excluded.undecryptable
-                WHERE undecryptable OR NOT excluded.undecryptable
+                ON CONFLICT (chat_id, id) DO NOTHING RETURNING number
+                """)
+            // ?8, the history mark, is bound with the rest and changes nothing.
+            let update = try database.prepare("""
+                UPDATE messages SET sender_id = ?3, text = ?4, timestamp_ms = ?5, encrypted = ?6, undecryptable = ?7
+                WHERE id = ?1 AND chat_id = ?2 AND (undecryptable OR NOT ?7) AND ?8 IS NOT NULL
+                """)
+            let count = try database.prepare("""
+                INSERT INTO unread (chat_id, count) VALUES (?, 1) ON CONFLICT (chat_id) DO UPDATE SET count = count + 1
                 """)
             for message in messages {
                 try Self.bind(message, to: insert)
-                try insert.run()
+                let inserted = try insert.run()
+                if !inserted {
+                    try Self.bind(message, to: update)
+                    try update.run()
+                } else if let account, !message.history, message.senderID != account {
+                    try count.bind(1, message.chatID)
+                    try count.run()
+                }
+                isNew.append(inserted)
             }
         }
+        return isNew
     }
 
     /// Up to `limit` messages of a chat, newest first: the newest ones, or those that
@@ -93,6 +125,16 @@ public actor MessageStore {
     /// has after it is new. A pinned message does not count.
     public func newestMessage(in chatID: String) throws(StoreError) -> StoredMessage? {
         try messages(in: chatID, limit: 1).first
+    }
+
+    /// The newest message of every chat in the chat list that has one, in no order. For the
+    /// previews: Meta names no last message for an encrypted chat.
+    public func newestMessages() throws(StoreError) -> [StoredMessage] {
+        try Self.readMessages(connection().prepare("""
+            SELECT \(Self.messageColumns) FROM messages WHERE number IN (
+                SELECT (SELECT number FROM messages WHERE chat_id = chats.id
+                        ORDER BY timestamp_ms DESC, number DESC LIMIT 1) FROM chats)
+            """))
     }
 
     /// Keeps `message` as the pinned message of its chat, in place of any other. It does
@@ -140,10 +182,30 @@ public actor MessageStore {
         return messages
     }
 
+    // MARK: Unread counts
+
+    /// How many messages of each chat are unread; chats with none are left out.
+    public func unreadCounts() throws(StoreError) -> [String: Int] {
+        let select = try connection().prepare("SELECT chat_id, count FROM unread")
+        var counts: [String: Int] = [:]
+        while try select.step() { counts[select.string(0)] = Int(select.integer(1)) }
+        return counts
+    }
+
+    /// Sets the unread count of a chat: 0 once the person has read it.
+    public func setUnread(_ count: Int, in chatID: String) throws(StoreError) {
+        let statement = try connection().prepare(count > 0
+            ? "INSERT OR REPLACE INTO unread (chat_id, count) VALUES (?1, ?2)"
+            : "DELETE FROM unread WHERE chat_id = ?1 AND ?2 IS NOT NULL")
+        try statement.bind(1, chatID)
+        try statement.bind(2, Int64(count))
+        try statement.run()
+    }
+
     // MARK: Chat list
 
     /// Replaces the chat list, all of it or nothing, as each list from core replaces the
-    /// one before. The messages of a chat that is no longer listed stay.
+    /// one before. The messages and the unread count of a chat that is no longer listed stay.
     public func saveChats(_ chats: [StoredChat]) throws(StoreError) {
         let database = try connection()
         try database.transaction { () throws(StoreError) in
@@ -216,7 +278,7 @@ public actor MessageStore {
     /// Delete the account's key as well (`StoreKeychain.deleteKey`).
     public func deleteEverything() throws(StoreError) {
         close()
-        try Self.deleteFiles(file)
+        if let file { try Self.deleteFiles(file) }
     }
 
     /// Deletes the files of an account whose store is not open, for example one whose

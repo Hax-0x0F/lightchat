@@ -31,6 +31,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model?.readSelection()
     }
 
+    /// Quits once everything that has arrived is saved, or after three seconds: a session that
+    /// does not stop or a store that hangs must not keep the app open.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model else { return .terminateNow }
+        let saved = Task { await model.prepareToQuit() }
+        let timeout = Task { try? await Task.sleep(for: .seconds(3)) }
+        Task {
+            await saved.value
+            timeout.cancel()
+        }
+        Task {
+            await timeout.value
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

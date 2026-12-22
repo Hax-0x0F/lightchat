@@ -1,4 +1,4 @@
-import LightCore
+import LightStore
 import SwiftUI
 
 /// The sidebar: one row per chat (HIG, Sidebars; Lists and tables).
@@ -65,14 +65,14 @@ struct ChatRow: View {
     }
 }
 
-/// What a row shows of a chat's last message: from the core's `Preview`, or from
-/// a message received since launch.
+/// What a row shows of a chat's last message: from the chat list, or from the
+/// newest message in the store.
 struct ChatPreview: Equatable {
-    var kind: LightCore.Preview.Kind
+    var kind: StoredPreview.Kind
     var text: String?
     var senderID: String?
 
-    init(_ preview: LightCore.Preview) {
+    init(_ preview: StoredPreview) {
         kind = preview.kind
         text = preview.text
         senderID = preview.senderID
@@ -80,7 +80,8 @@ struct ChatPreview: Equatable {
 
     init(_ message: Message) {
         kind = message.undecryptable ? .undecryptable : message.text.isEmpty ? .attachment : .text
-        text = message.text
+        // A row shows two lines. The rest of a long message stays in the store.
+        text = String(message.text.prefix(300))
         senderID = message.senderID
     }
 }

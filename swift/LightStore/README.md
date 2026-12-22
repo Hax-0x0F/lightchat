@@ -2,7 +2,8 @@
 
 The encrypted message store: the messages and the chat list of one account in one SQLCipher file
 ([ADR 0004](../../docs/adr/0004-keep-history-in-a-local-encrypted-database.md),
-[ADR 0008](../../docs/adr/0008-build-sqlcipher-into-the-message-store.md)). The app does not use it yet.
+[ADR 0008](../../docs/adr/0008-build-sqlcipher-into-the-message-store.md)). The app reaches it through one type,
+`app/Lightchat/Lightchat/StoreQueue.swift`.
 
 ```sh
 ./build-sqlcipher.sh      # once per checkout: writes Vendor/ from a pinned download
@@ -12,7 +13,8 @@ swift test
 ```swift
 let key = try StoreKeychain.standard.key(account: "1000")
 let store = try await MessageStore.open(directory: folder, account: "1000", key: key)
-try await store.save(messages)                                            // one transaction
+let isNew = try await store.save(messages, countingUnreadFor: "1000")     // one transaction
+let unread = try await store.unreadCounts()                               // by chat ID
 let page = try await store.messages(in: chatID, limit: 50)                // newest first
 let older = try await store.messages(in: chatID, before: page.last, limit: 50)
 let newest = try await store.newestMessage(in: chatID)                    // fetch what is after it
@@ -26,6 +28,10 @@ know LightCore.
 
 - The same message ID in a chat stays one row, and a later copy updates it. An undecryptable copy never replaces a
   readable one. The first copy decides whether a message counts as restored history.
+- `save` says for each message whether it is new, which means that the chat did not hold it before. With an account,
+  each new message that someone else sent and that is not restored history raises the unread count of its chat, in the
+  same transaction. `setUnread(0, in:)` clears a count. A new chat list never changes one.
+- `MessageStore.inMemory()` is a store without a file. The app runs on one when it cannot use the real one.
 - A pinned message is kept apart (`savePinned`), as in the app: Meta sends it even when it is old, so it would leave
   a gap in the chat. It counts neither in pages nor as the newest message.
 - `saveChats` replaces the whole chat list, as each `.threads` event does. Messages of a chat that left the list stay.

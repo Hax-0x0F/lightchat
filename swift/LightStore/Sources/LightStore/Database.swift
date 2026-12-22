@@ -7,14 +7,15 @@ import Foundation
 final class Database {
     private let handle: OpaquePointer
 
-    /// Opens or creates `url`. Throws `keyRejected` before anything is written when
-    /// the key does not fit.
-    init(url: URL, key: Data) throws(StoreError) {
+    /// Opens or creates `url`, or a database that lives in memory only when it is nil.
+    /// Throws `keyRejected` before anything is written when the key does not fit.
+    init(url: URL?, key: Data) throws(StoreError) {
         guard key.count == Int(LSQ_KEY_BYTES) else { throw .invalidKey }
         var opened: OpaquePointer?
-        let code = url.withUnsafeFileSystemRepresentation { path in
-            key.withUnsafeBytes { lsq_open(path!, $0.bindMemory(to: UInt8.self).baseAddress!, &opened) }
+        func open(_ path: UnsafePointer<CChar>) -> Int32 {
+            key.withUnsafeBytes { lsq_open(path, $0.bindMemory(to: UInt8.self).baseAddress!, &opened) }
         }
+        let code = url.map { $0.withUnsafeFileSystemRepresentation { open($0!) } } ?? open(":memory:")
         guard let opened else { throw .database(code: code, message: "out of memory") }
         handle = opened
         // deinit closes the handle when one of these throws.
@@ -108,10 +109,12 @@ final class Statement {
         return code == LSQ_ROW
     }
 
-    /// Runs a statement that returns no rows and makes it ready for new values.
-    func run() throws(StoreError) {
+    /// Runs a statement that changes the file and makes it ready for new values. True when
+    /// it returned a row, which only a statement with RETURNING does.
+    @discardableResult
+    func run() throws(StoreError) -> Bool {
         defer { lsq_reset(handle) }
-        _ = try step()
+        return try step()
     }
 
     func integer(_ column: Int32) -> Int64 {

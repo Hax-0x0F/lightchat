@@ -1,12 +1,13 @@
 import AppKit
 import LightCore
+import LightStore
 import Observation
 import SwiftUI
 
-/// The app's state: the session, the chat list and the messages received since
-/// launch. History storage (ADR 0004) comes later; until then messages live in
-/// memory only for chats that received them. Messages restored with the
-/// encrypted chats PIN (ADR 0007) are such messages too: old and already read.
+/// The app's state: the session, the chat list and the selected chat. The messages
+/// are in the account's store (ADR 0004): what arrives goes to `StoreQueue`, and only
+/// what comes back from there counts and shows. Messages restored with the encrypted
+/// chats PIN (ADR 0007) take the same way: they are old and already read.
 @Observable
 final class AppModel {
     static let mainWindowID = "main"
@@ -22,12 +23,16 @@ final class AppModel {
     private(set) var accountID: String?
     private(set) var accountName: String?
     private(set) var chats: [Chat] = []
-    private(set) var messages: [String: [Message]] = [:]
-    /// Each chat's pinned message, shown above its transcript.
-    private(set) var pinned: [String: Message] = [:]
-    private(set) var unread: [String: Int] = [:]
+    /// The selected chat with its loaded messages.
+    private(set) var openChat: OpenChat?
+    /// The unread count of each chat, as the store has it.
+    private(set) var unread: [Chat.ID: Int] = [:]
     var selection: Chat.ID? {
         didSet {
+            if selection != openChat?.id {
+                openChat = selection.map(OpenChat.init)
+                if let selection { store?.read(selection) }
+            }
             clearUnread(selection)
             readSelection()
         }
@@ -50,56 +55,96 @@ final class AppModel {
     /// Tests set it: they have no window in front.
     @ObservationIgnored var isInFront: (() -> Bool)?
 
+    /// The Dock badge as this model set it last.
+    @ObservationIgnored private(set) var badge: String? {
+        didSet { NSApplication.shared.dockTile.badgeLabel = badge }
+    }
+
     private var session: Session?
     @ObservationIgnored private let defaults: UserDefaults
-    /// The IDs of the messages held per chat, so a restore of hundreds of messages
-    /// checks for a duplicate in constant time.
-    @ObservationIgnored private var knownMessageIDs: [String: Set<String>] = [:]
-    /// Set by `-signedOut` in Debug builds: a sign-in then goes nowhere and a sign-out keeps the Keychain.
-    private var keychainUntouched = false
+    @ObservationIgnored private let storeLocation: StoreLocation
+    /// The store of `accountID`; nil until an account is known.
+    @ObservationIgnored private(set) var store: StoreQueue?
+    /// The end of the store before this one. The next one waits for it, because it may
+    /// open the same file.
+    @ObservationIgnored private var storeEnding: Task<Bool, Never>?
+    /// The newest message of each chat as a preview, with its time.
+    private var newest: [Chat.ID: (time: Date, preview: ChatPreview)] = [:]
+    /// Whether this session has sent a chat list, which is newer than the stored one.
+    @ObservationIgnored private var hasCurrentChats = false
+    /// Whether this session has said whose it is. Until then `accountID` is the last account.
+    @ObservationIgnored private var isAccountConfirmed = false
+    /// Events that came before the session named its account: only then is it known in
+    /// which store they belong.
+    @ObservationIgnored private var early: [Event] = []
+    /// Set for the demo, `-signedOut` and the unit tests: a sign-in then goes nowhere and a
+    /// sign-out keeps the stored session.
+    private let keychainUntouched: Bool
     private var eventsTask: Task<Void, Never>?
     private var openWindow: OpenWindowAction?
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    /// Tests pass their own `defaults` and `storeLocation`. Without them a run that is not
+    /// the real app gets throwaway ones, so it never touches the owner's store and account.
+    init(defaults: UserDefaults? = nil, storeLocation: StoreLocation? = nil) {
+        let isReal = !Self.runsUnitTests && !Self.isDemo && !Self.isSignedOutCheck
+        self.defaults = defaults ?? (isReal ? .standard : Self.scratchDefaults())
+        self.storeLocation = storeLocation ?? (isReal ? .standard : .temporary())
+        keychainUntouched = !isReal
         #if DEBUG
         // `-demo` shows synthetic chats and never starts a session (Demo.swift).
-        if CommandLine.arguments.contains("-demo") {
-            let demo = Demo.make()
-            phase = .online
-            accountID = demo.accountID
-            accountName = demo.accountName
-            chats = demo.chats
-            messages = demo.messages
-            pinned = demo.pinned
-            unread = demo.unread
-            // Every demo run starts from zero: forget an earlier Not Now.
-            skippedPIN = false
-            if let event = Demo.historyEvent(arguments: CommandLine.arguments) {
-                handle(event)
-                // The states after a submitted PIN show in the sheet, as they would live.
-                if let history, !history.acceptsPIN { isPINSheetPresented = true }
-            }
-            return
-        }
-        // `-signedOut` starts without a session and never touches the Keychain, so the
-        // sign-in sheet can be checked on a Mac that holds a real session.
-        if CommandLine.arguments.contains("-signedOut") {
-            keychainUntouched = true
+        if Self.isDemo {
+            startDemo()
             return
         }
         #endif
-        // The unit tests run inside the app: they must not open the Keychain
-        // or start a session on a Mac that holds a real one.
-        if Self.runsUnitTests { return }
+        // `-signedOut` starts without a session, so the sign-in sheet can be checked on a Mac
+        // that holds a real one. The unit tests run inside the app and must not start one either.
+        guard isReal else { return }
+        finishSignOut()
         if let cookies = SessionStore.load() {
             start(cookies)
         }
     }
 
+    #if DEBUG
+    private static var isDemo: Bool { CommandLine.arguments.contains("-demo") }
+    private static var isSignedOutCheck: Bool { CommandLine.arguments.contains("-signedOut") }
+    #else
+    private static var isDemo: Bool { false }
+    private static var isSignedOutCheck: Bool { false }
+    #endif
+
+    /// Empty at each launch, so a demo run starts from zero.
+    private static func scratchDefaults() -> UserDefaults {
+        let name = "lightchat-scratch"
+        guard let defaults = UserDefaults(suiteName: name) else { return UserDefaults() }
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    #if DEBUG
+    /// Fills a store with the demo chats and shows it the way a start without a network
+    /// shows the real one.
+    private func startDemo() {
+        let demo = Demo(arguments: CommandLine.arguments)
+        phase = .online
+        accountID = Demo.accountID
+        accountName = Demo.accountName
+        store = StoreQueue(account: Demo.accountID, location: demo.storeLocation) { [weak self] in self?.take($0) }
+        if let event = Demo.historyEvent(arguments: CommandLine.arguments) {
+            handle(event)
+            // The states after a submitted PIN show in the sheet, as they would live.
+            if let history, !history.acceptsPIN { isPINSheetPresented = true }
+        }
+        demo.arrivals { [weak self] in self?.receive($0) }
+    }
+    #endif
+
     var needsSignIn: Bool { phase == .signedOut }
 
-    var totalUnread: Int { unread.values.reduce(0, +) }
+    /// What the Dock badge shows: the counts of the listed chats. A chat that is not in
+    /// the list cannot be opened, so its count could never go away.
+    var totalUnread: Int { chats.reduce(0) { $0 + (unread[$1.id] ?? 0) } }
 
     static var runsUnitTests: Bool {
         let environment = ProcessInfo.processInfo.environment
@@ -110,11 +155,12 @@ final class AppModel {
         chats.first { $0.id == id }
     }
 
-    /// The chat's preview: the newest message received since launch when there is
-    /// one, else the preview the core sent with the chat list.
+    /// The chat's preview: the newest message in the store, unless the chat list
+    /// names a later one. For an encrypted chat Meta's list names none.
     func preview(for chat: Chat) -> ChatPreview? {
-        if let last = messages[chat.id]?.last, last.timestamp >= chat.lastActivity { return ChatPreview(last) }
-        return chat.preview.map { ChatPreview($0) }
+        let stored = newest[chat.id]
+        if let stored, stored.time >= chat.lastActivity { return stored.preview }
+        return chat.preview.map { ChatPreview($0) } ?? stored?.preview
     }
 
     func isOwn(_ message: Message) -> Bool {
@@ -138,22 +184,136 @@ final class AppModel {
         stopSession()
         if !keychainUntouched { SessionStore.delete() }
         skippedPIN = false // before the account goes: the choice is stored per account
-        accountID = nil
+        if let store {
+            // Remembered until it is done, in case the app ends first.
+            defaults.set(store.account, forKey: Self.signedOutKey)
+            deleteStore(store)
+        }
+        defaults.removeObject(forKey: Self.lastAccountKey)
+        forgetAccount()
         accountName = nil
-        chats = []
-        messages = [:]
-        pinned = [:]
-        unread = [:]
-        knownMessageIDs = [:]
         history = nil
         isPINSheetPresented = false
-        selection = nil
         phase = .signedOut
+    }
+
+    /// Empties what belongs to the account and its store.
+    private func forgetAccount() {
+        store = nil
+        accountID = nil
+        chats = []
+        newest = [:]
+        unread = [:]
+        hasCurrentChats = false
+        readReports = ReadReports()
+        selection = nil
         updateBadge()
     }
 
+    // MARK: Store
+
+    private static let lastAccountKey = "lastAccountID"
+    private static let signedOutKey = "signedOutAccountID"
+
+    /// Shows what the store has of the account used last, before Meta answers and also
+    /// without a network.
+    func openLastStore() {
+        guard store == nil, let account = defaults.string(forKey: Self.lastAccountKey) else { return }
+        openStore(of: account)
+    }
+
+    /// Makes the store of `account` the one in use, unless it is already.
+    private func openStore(of account: String) {
+        guard store?.account != account else { return }
+        if let store {
+            storeEnding = store.close()
+            forgetAccount()
+        }
+        accountID = account
+        defaults.set(account, forKey: Self.lastAccountKey)
+        // The account is in use again: a deletion that failed must not run at a later start.
+        if defaults.string(forKey: Self.signedOutKey) == account { defaults.removeObject(forKey: Self.signedOutKey) }
+        store = StoreQueue(account: account, location: storeLocation, after: storeEnding) { [weak self] in self?.take($0) }
+        // A chat selected before is one of this account: read it now.
+        if let selection { store?.read(selection) }
+    }
+
+    /// Deletes the store of an account that signed out just before the app ended.
+    func finishSignOut() {
+        guard let account = defaults.string(forKey: Self.signedOutKey) else { return }
+        deleteStore(StoreQueue(account: account, location: storeLocation))
+    }
+
+    private func deleteStore(_ store: StoreQueue) {
+        let account = store.account
+        let ending = store.deleteEverything()
+        storeEnding = ending
+        Task {
+            guard await ending.value, defaults.string(forKey: Self.signedOutKey) == account else { return }
+            defaults.removeObject(forKey: Self.signedOutKey)
+        }
+    }
+
+    /// Takes what the store hands back, in the order it was asked for.
+    private func take(_ output: StoreQueue.Output) {
+        switch output {
+        case .opened(let chats, let newest, let unread):
+            if !hasCurrentChats { self.chats = chats }
+            noteNewest(newest)
+            self.unread = unread
+            updateBadge()
+        case .saved(let messages, let isNew, let unread):
+            // An undecryptable copy of a known message changed nothing in the store.
+            noteNewest(zip(messages, isNew).filter { $1 || !$0.undecryptable }.map(\.0))
+            openChat?.add(messages, isNew: isNew)
+            self.unread = unread
+            arrived(zip(messages, isNew).filter(\.1).map(\.0))
+        case .read(let chatID):
+            unread[chatID] = nil
+            updateBadge()
+        case .pinned(let message, let chatID):
+            if openChat?.id == chatID { openChat?.pin(message) }
+        case .page(let page):
+            guard openChat?.id == page.chatID else { return }
+            openChat?.add(page)
+            // The report for the selection waited for the page: it names the messages.
+            if page.isNewest { readSelection() }
+        }
+    }
+
+    private func noteNewest(_ messages: [Message]) {
+        var newest = newest
+        for message in messages where message.timestamp >= newest[message.chatID]?.time ?? .distantPast {
+            newest[message.chatID] = (message.timestamp, ChatPreview(message))
+        }
+        self.newest = newest
+    }
+
+    /// Reads the next older page of the selected chat, unless one is on its way. Called while
+    /// the person scrolls, so it changes nothing when there is nothing to do.
+    func readOlder() {
+        guard let store, let first = openChat?.olderPageStart else { return }
+        openChat?.startReadingOlder()
+        store.read(first.chatID, before: first)
+    }
+
+    /// Saves what has arrived, before the app quits. Meta sends an encrypted message once.
+    func prepareToQuit() async {
+        let events = eventsTask
+        if let session {
+            // The last events come out while it stops; after them the stream ends.
+            await Task.detached { session.stop() }.value
+            await events?.value
+        }
+        _ = await store?.close().value
+        _ = await storeEnding?.value
+    }
+
+    // MARK: Events
+
     private func start(_ cookies: [String: String]) {
         stopSession()
+        openLastStore()
         phase = .connecting
         history = nil
         isPINSheetPresented = false
@@ -189,19 +349,38 @@ final class AppModel {
         historyRestorer = nil
         readMarker = nil
         readReports = ReadReports()
+        hasCurrentChats = false
+        isAccountConfirmed = false
+        early = []
     }
 
     func handle(_ event: Event) {
         switch event.kind {
         case .account:
-            accountID = event.account?.id
-            accountName = event.account?.name
-        case .threads:
-            chats = event.chats
-        case .message:
-            if let message = event.message { receive(message) }
-        case .unpinned:
-            if let id = event.threadID { pinned[id] = nil }
+            guard let account = event.account else { return }
+            openStore(of: account.id)
+            accountName = account.name
+            isAccountConfirmed = true
+            let waiting = early
+            early = []
+            waiting.forEach(handle)
+        case .threads, .message, .unpinned:
+            guard isAccountConfirmed, let store else {
+                early.append(event)
+                return
+            }
+            if event.kind == .threads {
+                chats = event.chats.map { Chat($0) }
+                hasCurrentChats = true
+                updateBadge()
+                store.save(chats)
+            } else if let message = event.message {
+                // Meta sends the pinned message with the sync even when it is old; it
+                // goes to the bar, not into the transcript, and never counts as unread.
+                if message.pinned { store.savePinned(Message(message)) } else { receive(Message(message)) }
+            } else if let id = event.threadID {
+                store.removePinned(in: id)
+            }
         case .connected:
             phase = .online
         case .history:
@@ -221,46 +400,21 @@ final class AppModel {
         }
     }
 
+    /// Hands a message to the store. It counts and shows when it comes back in `take`.
     private func receive(_ message: Message) {
-        // Meta sends the pinned message with the sync even when it is old; it
-        // goes to the bar, not into the transcript, and never counts as unread.
-        if message.pinned {
-            pinned[message.threadID] = message
-            return
-        }
-        guard insert(message) else { return }
+        store?.save(message)
+    }
+
+    /// Takes messages the store did not hold before. Those of others have raised the unread
+    /// counts, and clear them again when the person sees them arrive.
+    private func arrived(_ messages: [Message]) {
         // A restored message is old and already read: it never counts as unread,
         // and nothing here moves its chat, which stays where core put it. The
         // notifications (#27) take the same rule.
-        guard !message.history else { return }
-        guard !isOwn(message) else { return }
-        if selection == message.threadID && seesSelection {
-            readSelection()
-        } else {
-            unread[message.threadID, default: 0] += 1
-            updateBadge()
-        }
-    }
-
-    /// Adds a message to its chat at its place in time, unless the chat holds it
-    /// already. It finds the place by bisection instead of sorting the chat per
-    /// message, so a restore of 50 messages per chat costs no more than live
-    /// messages do. A message with the time of another goes after it.
-    private func insert(_ message: Message) -> Bool {
-        guard knownMessageIDs[message.threadID, default: []].insert(message.id).inserted else { return false }
-        let index = messages[message.threadID].map { Self.insertionIndex(of: message.timestamp, in: $0) } ?? 0
-        messages[message.threadID, default: []].insert(message, at: index)
-        return true
-    }
-
-    /// The first index whose message is newer than `date`, in a list sorted by time.
-    private static func insertionIndex(of date: Date, in list: [Message]) -> Int {
-        var low = 0, high = list.count
-        while low < high {
-            let middle = (low + high) / 2
-            if list[middle].timestamp <= date { low = middle + 1 } else { high = middle }
-        }
-        return low
+        let live = messages.filter { !$0.history && !isOwn($0) }
+        live.forEach { readReports.note($0) }
+        if live.contains(where: { $0.chatID == selection }) { readSelection() }
+        updateBadge()
     }
 
     // MARK: Read state
@@ -283,27 +437,30 @@ final class AppModel {
     private func clearUnread(_ id: Chat.ID?) {
         guard let id, unread[id] != nil else { return }
         unread[id] = nil
+        store?.clearUnread(in: id)
         updateBadge()
     }
 
     /// Tells Meta the chat was read, without holding up the caller. Core logs a
-    /// failure; the person is not told, and the next read tries again.
+    /// failure; the person is not told, and the next read tries again. An encrypted chat
+    /// needs the IDs of the messages, so nothing is reported before they have come from
+    /// the store; `take` calls again then.
     private func reportRead(_ id: Chat.ID) {
-        guard let readMarker,
+        guard let readMarker, let openChat, openChat.id == id, openChat.isLoaded,
               let read = readReports.take(chatID: id, lastActivity: chat(id)?.lastActivity,
-                                          held: messages[id] ?? [], account: accountID)
+                                          held: openChat.recent, account: accountID)
         else { return }
         readReport = Task {
             do {
                 try await readMarker.markRead(read, in: id)
             } catch {
-                readReports.forget(chatID: id)
+                readReports.forget(chatID: id, read)
             }
         }
     }
 
     private func updateBadge() {
-        NSApplication.shared.dockTile.badgeLabel = totalUnread > 0 ? totalUnread.formatted() : nil
+        badge = totalUnread > 0 ? totalUnread.formatted() : nil
     }
 
     // MARK: Sending
@@ -314,7 +471,10 @@ final class AppModel {
     /// the echo Meta delivers later has the same ID and is dropped by `receive`.
     func send(_ text: String, to chat: Chat) async throws {
         guard let session else { throw SendError(description: "not connected") }
-        receive(try await session.send(text, to: chat.id))
+        let message = try await session.send(text, to: chat.id)
+        // After a sign-out the message belongs to no store here.
+        guard self.session === session else { return }
+        receive(Message(message))
     }
 
     // MARK: Encrypted chats PIN
