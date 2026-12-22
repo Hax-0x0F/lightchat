@@ -18,9 +18,10 @@ messages. The sender stays empty in a direct chat. Encrypted message times are w
 So an encrypted chat without a plain key can be marked read only while Lightchat holds messages of it.
 
 - Evidence: source of mautrix-meta `v0.2612.0` and of `receipt.go` in the whatsmeow version `core/go.mod`
-  pins, read 2026-12-22. Nothing was sent to Meta.
-- Confidence: likely (2026-12-22). It becomes confirmed when the owner sees the unread mark clear on the phone
-  for a plain and an encrypted chat.
+  pins, read 2026-12-22. On the owner's account, selecting an unread encrypted one-to-one chat in Lightchat cleared
+  its unread mark on the phone, 2026-12-22.
+- Confidence: confirmed (2026-12-22) for an encrypted one-to-one chat. Likely for a plain chat and an encrypted
+  group, which were not tried live.
 
 ## Upstream leaves two cases open
 
