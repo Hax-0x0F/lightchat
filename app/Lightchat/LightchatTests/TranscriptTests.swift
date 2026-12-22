@@ -46,14 +46,25 @@ final class TranscriptTests {
     /// Opens the chat again and waits until its transcript stands at the bottom.
     private func open() async {
         model.selection = nil
-        await drawn()
+        // The old transcript may outlive the selection for a moment, and it may stand at the bottom.
+        repeat { await drawn() } while transcript != nil
         model.selection = "a"
         await drawnAtBottom()
     }
 
     /// Waits until the transcript stands at the bottom; the time limit ends a wait in vain.
     private func drawnAtBottom() async {
+        let watch = reportHang("the bottom")
         repeat { await drawn() } while distanceFromBottom >= 2
+        watch.cancel()
+    }
+
+    /// A wait that never ends fails by the time limit, which does not say where. This does.
+    private func reportHang(_ wait: String) -> Task<Void, any Error> {
+        Task {
+            try await Task.sleep(for: .seconds(20))
+            Issue.record("still waiting for \(wait): \(distanceFromBottom) from the bottom, \(state)")
+        }
     }
 
     /// Waits until the store has nothing left to do and what came from it is on the screen. The
@@ -75,10 +86,12 @@ final class TranscriptTests {
                 self?.scrollDone = nil
             }
         }
+        let watch = reportHang("the scroll by \(points)")
         await withCheckedContinuation {
             scrollDone = $0
             scroll(by: points)
         }
+        watch.cancel()
         NotificationCenter.default.removeObserver(observer)
         await drawn()
     }
