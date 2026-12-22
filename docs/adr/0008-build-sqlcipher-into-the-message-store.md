@@ -1,6 +1,6 @@
 # 0008: Build SQLCipher into the message store as a private copy
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-22
 
 ## Context
