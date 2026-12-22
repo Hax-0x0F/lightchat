@@ -19,11 +19,11 @@ Each release is a GitHub milestone.
 1. v0.1, daily driver for text: sending, the pinned message, Polish strings, stable signing, real CI,
    and a visual pass that makes the window look like a Mac app.
 2. v0.2, daily minimum: encrypted history from the PIN, kept on disk ([ADR 0004](adr/0004-keep-history-in-a-local-encrypted-database.md)),
-   photos and a finished look with profile pictures and reactions, then notifications, read state sent to Meta,
-   and a session that survives sleep and network changes.
+   photos, GIFs, videos, stickers and voice playback, a finished look with profile pictures, reactions and emoji,
+   then notifications, read state sent to Meta, and a session that survives sleep and network changes.
 3. v0.3, lives in the background: quick reply from a notification, typing indicators, a switch for read
    receipts, a check of the memory budget.
-4. v0.4, rich messages: videos, voice playback, stickers and GIFs, sending photos and videos, replies.
+4. v0.4, rich messages: sending photos, videos and GIFs, replies.
 5. v0.5, the rest of the first version: search, editing and unsending. 1.0 follows when the scope of
    [ADR 0003](adr/0003-scope-of-the-first-version.md) is done.
 
