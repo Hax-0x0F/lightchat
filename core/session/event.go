@@ -113,6 +113,9 @@ type Message struct {
 	// History marks a message restored from the encrypted backup with the
 	// history PIN: old, already read, and not a reason to notify.
 	History bool `json:"history,omitempty"`
+	// Attachments are the photos and everything else the message carries, in
+	// Meta's order. The caption of a photo is Text.
+	Attachments []Attachment `json:"attachments,omitempty"`
 
 	// previewKind is what the message shows as in the chat list; empty for
 	// messages that do not replace the preview, such as reactions and edits.
@@ -152,10 +155,11 @@ func messagesFrom(tbl *table.LSTable, p *pins) []*Message {
 		return nil
 	}
 	out := make([]*Message, 0, len(tbl.LSInsertMessage)+len(tbl.LSUpsertMessage)+len(tbl.LSDeleteThenInsertMessage))
-	attached := attachedMessages(tbl)
+	attached := attachmentsIn(tbl)
 	add := func(id string, thread, sender int64, text string, ts int64, admin bool) {
 		m := plainMessage(id, thread, sender, text, ts)
-		m.previewKind = plainPreviewKind(text, admin, attached[id])
+		m.previewKind = plainPreviewKind(text, admin, len(attached[id]) > 0)
+		m.setAttachments(attached[id])
 		out = append(out, m)
 	}
 	for _, m := range tbl.LSDeleteThenInsertMessage {
@@ -173,24 +177,6 @@ func messagesFrom(tbl *table.LSTable, p *pins) []*Message {
 				m.Pinned = true
 			}
 		}
-	}
-	return out
-}
-
-// attachedMessages names the messages tbl carries an attachment for.
-func attachedMessages(tbl *table.LSTable) map[string]bool {
-	out := make(map[string]bool)
-	for _, a := range tbl.LSInsertAttachment {
-		out[a.MessageId] = true
-	}
-	for _, a := range tbl.LSInsertBlobAttachment {
-		out[a.MessageId] = true
-	}
-	for _, a := range tbl.LSInsertStickerAttachment {
-		out[a.MessageId] = true
-	}
-	for _, a := range tbl.LSInsertXmaAttachment {
-		out[a.MessageId] = true
 	}
 	return out
 }

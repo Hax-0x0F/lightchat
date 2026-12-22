@@ -168,6 +168,7 @@ public final class Session: Sendable {
     private let handle: Int64
     private let sink: Unmanaged<EventSink>
     private let stopped = Mutex(false)
+    private let downloads = DownloadQueue()
 
     public init(configuration: SessionConfiguration) throws {
         let (stream, continuation) = AsyncStream<Event>.makeStream(bufferingPolicy: .unbounded)
@@ -244,6 +245,18 @@ public final class Session: Sendable {
         let message = errorOut.map { String(cString: $0) } ?? "lightcore did not mark the chat read"
         if let errorOut { lc_free(errorOut) }
         throw MarkReadError(description: message)
+    }
+
+    /// Downloads the full photo of an attachment, or its thumbnail. The
+    /// attachment may come from an event or from a store. Four downloads run at
+    /// once and the others wait; stopping the session ends all of them.
+    /// Cancelling the task drops a download that still waits, and lets one that
+    /// runs finish. Core keeps nothing: the returned `Data` is the only copy.
+    public func download(_ attachment: Attachment, _ part: Attachment.Part = .full) async throws(DownloadError) -> Data {
+        let handle = handle
+        return try await downloads.run { () throws(DownloadError) in
+            try Session.download(attachment, part, handle: handle)
+        }
     }
 
     /// Starts restoring encrypted history with the history PIN and returns at

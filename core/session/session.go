@@ -17,7 +17,6 @@ import (
 	"github.com/rs/zerolog"
 	zlog "github.com/rs/zerolog/log"
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waTypes "go.mau.fi/whatsmeow/types"
@@ -188,6 +187,7 @@ type runner struct {
 	archive   historyArchive  // set once the encryption device is known
 	identity  *keys.KeyPair   // the encryption device's identity key
 	history   historyRestore
+	media     media // guards itself
 }
 
 func (r *runner) emitThreads() {
@@ -213,7 +213,8 @@ func (r *runner) applyTable(tbl *table.LSTable) {
 	r.logPins(tbl)
 	r.applyPins(tbl)
 	changed := r.inbox.apply(tbl)
-	msgs := messagesFrom(tbl, r.pins)
+	msgs := r.refetched(tbl, messagesFrom(tbl, r.pins))
+	r.logAttachments(tbl)
 	for _, m := range msgs {
 		changed = r.inbox.noteMessage(m) || changed
 	}
@@ -400,8 +401,8 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 	e2ee.AddEventHandler(func(raw any) {
 		switch evt := raw.(type) {
 		case *events.FBMessage:
-			text, kind := e2eeContent(evt)
-			r.encryptedMessage(ctx, e2ee, evt.Info.Chat, evt.Info.IsGroup, &Message{
+			text, kind, attachments := e2eeContent(evt)
+			m := &Message{
 				ID:          evt.Info.ID,
 				ThreadID:    evt.Info.Chat.User,
 				SenderID:    evt.Info.Sender.User,
@@ -409,7 +410,9 @@ func (r *runner) connectE2EE(ctx context.Context, cli *messagix.Client, fbid int
 				Timestamp:   evt.Info.Timestamp.UnixMilli(),
 				Encrypted:   true,
 				previewKind: kind,
-			})
+			}
+			m.setAttachments(attachments)
+			r.encryptedMessage(ctx, e2ee, evt.Info.Chat, evt.Info.IsGroup, m)
 		case *events.UndecryptableMessage:
 			r.encryptedMessage(ctx, e2ee, evt.Info.Chat, evt.Info.IsGroup, &Message{
 				ID:            evt.Info.ID,
@@ -445,38 +448,6 @@ func (r *runner) encryptedMessage(ctx context.Context, e2ee *whatsmeow.Client, c
 	r.emit(Event{Type: EventMessage, Message: m})
 	if group && e2ee != nil && r.inbox.needsParticipants(m.ThreadID) {
 		go r.fetchParticipants(ctx, e2ee, chat)
-	}
-}
-
-// e2eeContent reads the text of an encrypted message and what it shows as in
-// the chat list. Reactions, edits and poll votes leave the preview alone.
-func e2eeContent(evt *events.FBMessage) (string, PreviewKind) {
-	app, ok := evt.Message.(*waConsumerApplication.ConsumerApplication)
-	if !ok {
-		return "", PreviewOther
-	}
-	content := app.GetPayload().GetContent()
-	switch c := content.GetContent().(type) {
-	case *waConsumerApplication.ConsumerApplication_Content_MessageText:
-		return c.MessageText.GetText(), PreviewText
-	case *waConsumerApplication.ConsumerApplication_Content_ExtendedTextMessage:
-		return c.ExtendedTextMessage.GetText().GetText(), PreviewText
-	case *waConsumerApplication.ConsumerApplication_Content_ImageMessage,
-		*waConsumerApplication.ConsumerApplication_Content_VideoMessage,
-		*waConsumerApplication.ConsumerApplication_Content_AudioMessage,
-		*waConsumerApplication.ConsumerApplication_Content_DocumentMessage,
-		*waConsumerApplication.ConsumerApplication_Content_StickerMessage,
-		*waConsumerApplication.ConsumerApplication_Content_ViewOnceMessage:
-		return "", PreviewAttachment
-	case *waConsumerApplication.ConsumerApplication_Content_ReactionMessage,
-		*waConsumerApplication.ConsumerApplication_Content_EditMessage,
-		*waConsumerApplication.ConsumerApplication_Content_PollUpdateMessage:
-		return "", ""
-	case nil:
-		// No content: an application message such as a revoke.
-		return "", ""
-	default:
-		return "", PreviewOther
 	}
 }
 

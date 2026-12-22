@@ -41,6 +41,8 @@ type fakeArchive struct {
 	recoverErr error
 	addErr     error
 	fetchErr   error
+	resignErr  error
+	newPath    string // what resign returns
 	pages      map[string][]fakePage
 	recovered  chan struct{} // closed by the test to let recoverPIN return
 	store      *memStore
@@ -182,6 +184,10 @@ func (f *fakeArchive) fetch(_ context.Context, d *securehistory.Device, threadID
 		BackupID: strconv.Itoa(page),
 		Range:    &securehistory.MessageRangeInfo{HasMoreBefore: &more, Before: p.before},
 	}, nil
+}
+
+func (f *fakeArchive) resign(context.Context, *securehistory.Device, MediaOrigin, string, string) (string, error) {
+	return f.newPath, f.resignErr
 }
 
 func (f *fakeArchive) decrypt(_ context.Context, page *securehistory.MessageRange, _ *securehistory.Device, threadID string, _ int64, _ bool) []*securehistory.DecryptedMessage {

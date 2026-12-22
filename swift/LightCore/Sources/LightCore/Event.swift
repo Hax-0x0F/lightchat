@@ -172,9 +172,12 @@ public struct Message: Decodable, Sendable, Equatable, Identifiable {
     /// Restored from the encrypted backup with the history PIN: old, already
     /// read, and no reason to notify.
     public let history: Bool
+    /// Photos and everything else the message carries, in Meta's order. The
+    /// caption of a photo is `text`.
+    public let attachments: [Attachment]
 
     enum CodingKeys: String, CodingKey {
-        case id, text, encrypted, undecryptable, pinned, history
+        case id, text, encrypted, undecryptable, pinned, history, attachments
         case threadID = "thread_id"
         case senderID = "sender_id"
         case timestamp = "timestamp_ms"
@@ -191,6 +194,7 @@ public struct Message: Decodable, Sendable, Equatable, Identifiable {
         undecryptable = try c.decodeIfPresent(Bool.self, forKey: .undecryptable) ?? false
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? false
+        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
     }
 }
 

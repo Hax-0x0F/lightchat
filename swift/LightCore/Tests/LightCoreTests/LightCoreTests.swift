@@ -1,6 +1,11 @@
 import Foundation
+import Synchronization
 import Testing
+import CLightCore
 @testable import LightCore
+
+// Swift Testing has a type of the same name.
+typealias Attachment = LightCore.Attachment
 
 // The same text as TestEventJSONContract in core/session/session_test.go.
 let contractJSON = #"""
@@ -200,4 +205,121 @@ func testKeychain() -> HistoryDeviceKeychain {
     var unreadable = StartConfiguration(SessionConfiguration(cookies: cookies, encryptedChats: false))
     unreadable.historyDeviceError = "User interaction is not allowed."
     #expect(try json(unreadable)["history_device_error"] as? String == "User interaction is not allowed.")
+}
+
+// The same text as TestAttachmentJSONContract in core/session/media_test.go.
+let attachmentContractJSON = #"""
+{"type":"message","message":{"id":"9","thread_id":"77","sender_id":"2","text":"caption","timestamp_ms":5000,"encrypted":true,"attachments":[{"id":"o","kind":"photo","mime_type":"image/jpeg","size":1234,"width":800,"height":600,"full":{"path":"/v/f?oh=1","media_type":"image","object_id":"o","key":"a2V5","sha256":"c3Vt","enc_sha256":"ZW5j"},"thumbnail":{"width":40,"height":30,"data":"c21hbGw="},"origin":{"thread_id":"77","message_id":"9","timestamp_ms":5000}},{"id":"p","kind":"photo","full":{"url":"https://scontent.xx.fbcdn.net/p?oh=1\u0026oe=2","expires_ms":6000},"origin":{"thread_id":"77","message_id":"9","timestamp_ms":5000}},{"kind":"photo","view_once":true},{"kind":"voice","duration_ms":3000},{"kind":"file","name":"a.pdf"},{"kind":"link","title":"T","subtitle":"S","link":"https://example.com"}]}}
+"""#
+
+func contractAttachments() throws -> [Attachment] {
+    try #require(JSONDecoder().decode(Event.self, from: Data(attachmentContractJSON.utf8)).message).attachments
+}
+
+@Test func decodesTheAttachmentContract() throws {
+    let list = try contractAttachments()
+    #expect(list.map(\.kind) == [.photo, .photo, .photo, .voice, .file, .link])
+    #expect(list[0].id == "o" && list[0].mimeType == "image/jpeg" && list[0].size == 1234)
+    #expect(list[0].width == 800 && list[0].height == 600)
+    #expect(list.map { $0.has(.full) } == [true, true, false, false, false, false])
+    #expect(list.map { $0.has(.thumbnail) } == [true, false, false, false, false, false])
+    #expect(list.map(\.isViewOnce) == [false, false, true, false, false, false])
+    #expect(list[1].size == nil)
+    #expect(list[3].duration == .seconds(3))
+    #expect(list[4].fileName == "a.pdf")
+    #expect(list[5].title == "T" && list[5].subtitle == "S" && list[5].link == "https://example.com")
+}
+
+// What a store does: core has to get back every field it sent.
+@Test func attachmentsSurviveAStoreUnchanged() throws {
+    let list = try contractAttachments()
+    let stored = try JSONEncoder().encode(list)
+    #expect(try JSONDecoder().decode([Attachment].self, from: stored) == list)
+    let event = try JSONSerialization.jsonObject(with: Data(attachmentContractJSON.utf8)) as! [String: Any]
+    let sent = (event["message"] as! [String: Any])["attachments"] as! NSArray
+    #expect(try JSONSerialization.jsonObject(with: stored) as! NSArray == sent)
+}
+
+@Test func anUnknownAttachmentKindIsOtherAndKeepsItsName() throws {
+    let json = Data(#"{"kind":"hologram","size":5,"from_the_future":1}"#.utf8)
+    let attachment = try JSONDecoder().decode(Attachment.self, from: json)
+    #expect(attachment.kind == .other)
+    let stored = try JSONSerialization.jsonObject(with: JSONEncoder().encode(attachment)) as! [String: Any]
+    #expect(stored["kind"] as? String == "hologram")
+}
+
+@Test func messagesWithoutAttachmentsDecode() throws {
+    let events = try JSONDecoder().decode([Event].self, from: Data(contractJSON.utf8))
+    #expect(events[1].message?.attachments == [])
+}
+
+@Test func aPrintedAttachmentHidesItsKeyAndAddress() throws {
+    let list = try contractAttachments()
+    for text in ["\(list)", String(reflecting: list), String(describing: list[1])] {
+        #expect(!text.contains("oh=1") && !text.contains("a2V5") && !text.contains("fbcdn"))
+    }
+}
+
+@Test func downloadReportsCoreErrorsThroughTheCBoundary() throws {
+    let photo = try contractAttachments()[0]
+    #expect(throws: DownloadError.stopped) { try Session.download(photo, .full, handle: 0) }
+}
+
+@Test func everyDownloadResultHasItsError() {
+    let expected: [(Int, DownloadError)] = [
+        (LC_MEDIA_GONE, .gone), (LC_MEDIA_OFFLINE, .offline), (LC_MEDIA_TOO_LARGE, .tooLarge), (LC_MEDIA_DAMAGED, .damaged),
+        (LC_MEDIA_UNAVAILABLE, .unavailable), (LC_MEDIA_STOPPED, .stopped), (LC_MEDIA_FAILED, .failed("text")), (99, .failed("text")),
+    ]
+    for (result, error) in expected {
+        #expect(DownloadError(result: Int32(result), message: "text") == error)
+    }
+}
+
+@Test func downloadsRunFourAtOnce() async throws {
+    let queue = DownloadQueue()
+    let running = Mutex((now: 0, most: 0))
+    let full = DispatchSemaphore(value: 0) // lets the first ones go once the queue is full
+    try await withThrowingTaskGroup(of: Data.self) { group in
+        for i in 0..<12 {
+            group.addTask {
+                try await queue.run {
+                    let most = running.withLock { r in
+                        r.now += 1
+                        r.most = max(r.most, r.now)
+                        return r.most
+                    }
+                    if most == DownloadQueue.limit { full.signal() }
+                    _ = full.wait(timeout: .now() + 5)
+                    full.signal()
+                    running.withLock { $0.now -= 1 }
+                    return Data([UInt8(i)])
+                }
+            }
+        }
+        var got = Set<UInt8>()
+        for try await data in group { got.insert(data[0]) }
+        #expect(got.count == 12)
+    }
+    #expect(running.withLock { $0.most } == DownloadQueue.limit)
+}
+
+@Test func aCancelledDownloadThatWaitsNeverStarts() async throws {
+    let queue = DownloadQueue()
+    let gate = DispatchSemaphore(value: 0)
+    let (begun, began) = AsyncStream<Void>.makeStream()
+    let blockers = (0..<DownloadQueue.limit).map { _ in
+        Task { try await queue.run { began.yield(); gate.wait(); return Data() } }
+    }
+    var running = begun.makeAsyncIterator()
+    for _ in blockers { await running.next() } // the queue is full
+    let started = Atomic(false)
+    let waiting = Task {
+        try await queue.run { started.store(true, ordering: .relaxed); return Data() }
+    }
+    waiting.cancel()
+    for _ in blockers { gate.signal() }
+    await #expect(throws: DownloadError.cancelled) { try await waiting.value }
+    for blocker in blockers { _ = try await blocker.value }
+    let ran = started.load(ordering: .relaxed)
+    #expect(!ran)
 }

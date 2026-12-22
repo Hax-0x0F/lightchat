@@ -110,6 +110,8 @@ type historyArchive interface {
 	prepare(ctx context.Context, b *securehistory.Backup, userID int64, code []byte, identity *keys.KeyPair) (*securehistory.Enrollment, error)
 	addDevice(ctx context.Context, e *securehistory.Enrollment) (*securehistory.Device, error)
 	fetch(ctx context.Context, d *securehistory.Device, threadID string, before int64, count int) (*securehistory.MessageRange, error)
+	// resign gets a new path for a file of an archived message.
+	resign(ctx context.Context, d *securehistory.Device, o MediaOrigin, objectID, mediaType string) (string, error)
 	decrypt(ctx context.Context, page *securehistory.MessageRange, d *securehistory.Device, threadID string, self int64, group bool) []*securehistory.DecryptedMessage
 }
 
@@ -435,7 +437,7 @@ func archiveMessage(dm *securehistory.DecryptedMessage, threadID string) *Messag
 	if meta.GetMessageID() == "" || meta.GetSenderID() == "" {
 		return nil
 	}
-	text, kind := e2eeContent(parent)
+	text, kind, attachments := e2eeContent(parent)
 	if kind == "" {
 		return nil
 	}
@@ -456,7 +458,7 @@ func archiveMessage(dm *securehistory.DecryptedMessage, threadID string) *Messag
 			continue
 		}
 		edit := app.GetPayload().GetContent().GetEditMessage()
-		if edit == nil || kind != PreviewText || sup.Message.GetMetadata().GetSenderID() != meta.GetSenderID() {
+		if edit == nil || !takesEdits(parent) || sup.Message.GetMetadata().GetSenderID() != meta.GetSenderID() {
 			continue
 		}
 		if target := edit.GetKey().GetID(); target != "" && target != meta.GetMessageID() {
@@ -466,7 +468,17 @@ func archiveMessage(dm *securehistory.DecryptedMessage, threadID string) *Messag
 			editAt, text = sup.TimestampMS, edit.GetMessage().GetText()
 		}
 	}
-	return &Message{
+	if editAt > 0 {
+		// An edited message is its new text; a preview of a link in the old
+		// one no longer belongs to it.
+		attachments = slices.DeleteFunc(attachments, func(a Attachment) bool { return a.Kind == AttachmentLink })
+		kind = PreviewText
+		if text == "" && len(attachments) > 0 {
+			kind = PreviewAttachment
+		}
+	}
+	useArchivePaths(attachments, dm.Attachments)
+	m := &Message{
 		ID:          meta.GetMessageID(),
 		ThreadID:    threadID,
 		SenderID:    meta.GetSenderID(),
@@ -475,6 +487,22 @@ func archiveMessage(dm *securehistory.DecryptedMessage, threadID string) *Messag
 		Encrypted:   true,
 		History:     true,
 		previewKind: kind,
+	}
+	m.setAttachments(attachments)
+	return m
+}
+
+// takesEdits says whether an edit changes the text of evt: that of a text
+// message, or the caption of a photo or video.
+func takesEdits(evt *events.FBMessage) bool {
+	switch evt.GetConsumerApplication().GetPayload().GetContent().GetContent().(type) {
+	case *waConsumerApplication.ConsumerApplication_Content_MessageText,
+		*waConsumerApplication.ConsumerApplication_Content_ExtendedTextMessage,
+		*waConsumerApplication.ConsumerApplication_Content_ImageMessage,
+		*waConsumerApplication.ConsumerApplication_Content_VideoMessage:
+		return true
+	default:
+		return false
 	}
 }
 
