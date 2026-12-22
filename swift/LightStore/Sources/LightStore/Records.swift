@@ -14,9 +14,12 @@ public struct StoredMessage: Sendable, Equatable, Identifiable {
     public var undecryptable: Bool
     /// Restored from the encrypted backup: old, and already read.
     public var history: Bool
+    /// What it carries besides its text, in the order it was sent.
+    public var attachments: [StoredAttachment]
 
     public init(id: String, chatID: String, senderID: String, text: String, timestamp: Date,
-                encrypted: Bool = false, undecryptable: Bool = false, history: Bool = false) {
+                encrypted: Bool = false, undecryptable: Bool = false, history: Bool = false,
+                attachments: [StoredAttachment] = []) {
         self.id = id
         self.chatID = chatID
         self.senderID = senderID
@@ -25,6 +28,38 @@ public struct StoredMessage: Sendable, Equatable, Identifiable {
         self.encrypted = encrypted
         self.undecryptable = undecryptable
         self.history = history
+        self.attachments = attachments
+    }
+}
+
+/// One attachment of a message: what the app needs to show its place. What a download needs is
+/// `source`, which may be large and holds secrets, so a message read from the store leaves it
+/// out: ask for it with `MessageStore.source(ofAttachment:message:in:)`.
+public struct StoredAttachment: Sendable, Equatable {
+    /// Meta's ID; nil when it gave none.
+    public var id: String?
+    public var kind: String
+    /// The size in pixels; nil when nobody said and no thumbnail was saved.
+    public var width: Int?
+    public var height: Int?
+    /// A file name, or the title of a link.
+    public var name: String?
+    public var isViewOnce: Bool
+    /// Whether `source` leads to a file.
+    public var isDownloadable: Bool
+    /// What only LightCore reads. Set it to save an attachment; it is nil in a message that was read.
+    public var source: Data?
+
+    public init(id: String? = nil, kind: String, width: Int? = nil, height: Int? = nil, name: String? = nil,
+                isViewOnce: Bool = false, isDownloadable: Bool = false, source: Data? = nil) {
+        self.id = id
+        self.kind = kind
+        self.width = width
+        self.height = height
+        self.name = name
+        self.isViewOnce = isViewOnce
+        self.isDownloadable = isDownloadable
+        self.source = source
     }
 }
 

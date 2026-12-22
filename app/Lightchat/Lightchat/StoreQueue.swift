@@ -45,6 +45,8 @@ final class StoreQueue {
         case unpin(Chat.ID)
         case clearUnread(Chat.ID)
         case read(Chat.ID, before: Message?)
+        /// Gets nil when there is no store to ask.
+        case ask((MessageStore?) async -> Void)
     }
 
     private enum Ending { case close, delete }
@@ -87,6 +89,26 @@ final class StoreQueue {
     /// Reads the newest page of a chat, or the one before `message`; it comes as an output.
     func read(_ chatID: Chat.ID, before message: Message? = nil) { add(.read(chatID, before: message)) }
 
+    /// Asks the store something, or writes something the app can do without, in its turn. Nil
+    /// when that fails or the queue has ended. A failure does not send the queue to memory, as
+    /// one of a message does: a thumbnail that was not saved is fetched again.
+    func ask<Answer: Sendable>(
+        _ body: @escaping @Sendable (MessageStore) async throws(StoreError) -> Answer
+    ) async -> Answer? {
+        guard ending == nil else { return nil }
+        return await withCheckedContinuation { done in
+            add(.ask { store in
+                do {
+                    guard let store else { throw StoreError.closed }
+                    done.resume(returning: try await body(store))
+                } catch {
+                    Self.log(error as? StoreError ?? .closed, "going on without the answer")
+                    done.resume(returning: nil)
+                }
+            })
+        }
+    }
+
     /// Saves what waits and closes the store. Nothing comes out any more.
     @discardableResult
     func close() -> Task<Bool, Never> { end(.close) }
@@ -95,7 +117,9 @@ final class StoreQueue {
     /// none follows, so nothing brings the file back. The result says whether all of it is gone.
     @discardableResult
     func deleteEverything() -> Task<Bool, Never> {
+        let dropped = pending
         pending = []
+        for case .ask(let answer) in dropped { Task { await answer(nil) } }
         return end(.delete)
     }
 
@@ -170,6 +194,10 @@ final class StoreQueue {
                 await write(messages) // what came before the read has to be in it
                 messages = []
                 await readPage(chatID, before: before)
+            case .ask(let answer):
+                await write(messages) // the question may be about one of them
+                messages = []
+                await answer(store)
             }
         }
         await write(messages)
@@ -183,7 +211,21 @@ final class StoreQueue {
             try await store.save(messages, countingUnreadFor: account)
         }
         let unread = await unreadCounts()
-        output?(.saved(messages, isNew: isNew ?? messages.map { _ in true }, unread: unread))
+        output?(.saved(await asStored(messages, isNew: isNew), isNew: isNew ?? messages.map { _ in true }, unread: unread))
+    }
+
+    /// The messages with the attachments the store has now: without their sources, and for a
+    /// known message with those that only an earlier copy had.
+    private func asStored(_ messages: [Message], isNew: [Bool]?) async -> [Message] {
+        let changed = messages.indices.filter { !messages[$0].attachments.isEmpty || isNew?[$0] == false }
+        guard !changed.isEmpty else { return messages }
+        return await attempt { store throws(StoreError) in
+            var messages = messages
+            for index in changed {
+                messages[index].attachments = try await store.attachments(ofMessage: messages[index].id, in: messages[index].chatID)
+            }
+            return messages
+        } ?? messages
     }
 
     /// The stored counts, without those the person has just cleared.
@@ -258,6 +300,7 @@ final class StoreQueue {
     /// For a Keychain or a file that cannot be used: goes on with a store in memory and
     /// deletes nothing. When the file was open, the chat list, the unread counts and the newest
     /// page of each chat move along, so that what the app shows stays, and a known message stays known.
+    /// Thumbnails do not: they would fill the memory. A photo that comes into view is fetched again.
     private func goOnInMemory(after error: StoreError) async {
         Self.log(error, "using memory for this launch")
         isInMemory = true
@@ -270,7 +313,13 @@ final class StoreQueue {
         if let chats = try? await file.chats() {
             try? await store.saveChats(chats)
             for chat in chats {
-                if let page = try? await file.messages(in: chat.id, limit: Self.pageSize) {
+                if var page = try? await file.messages(in: chat.id, limit: Self.pageSize) {
+                    for index in page.indices {
+                        for position in page[index].attachments.indices {
+                            page[index].attachments[position].source = try? await file.source(
+                                ofAttachment: position, message: page[index].id, in: chat.id)
+                        }
+                    }
                     _ = try? await store.save(page.reversed())
                 }
                 if let pinned = try? await file.pinnedMessage(in: chat.id) {

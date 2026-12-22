@@ -94,6 +94,20 @@ final class Statement {
         try database.check(code)
     }
 
+    func bind(_ index: Int32, _ value: Data) throws(StoreError) {
+        let code = value.withUnsafeBytes { bytes in
+            // Empty data may have no address, and SQLite reads a null pointer as NULL.
+            guard let base = bytes.baseAddress else { return lsq_bind_blob(handle, index, "", 0) }
+            return lsq_bind_blob(handle, index, base, Int64(bytes.count))
+        }
+        try database.check(code)
+    }
+
+    func bind(_ index: Int32, _ value: Int?) throws(StoreError) {
+        guard let value else { return try database.check(lsq_bind_null(handle, index)) }
+        try bind(index, Int64(value))
+    }
+
     func bind(_ index: Int32, _ value: Int64) throws(StoreError) {
         try database.check(lsq_bind_int(handle, index, value))
     }
@@ -117,12 +131,29 @@ final class Statement {
         return try step()
     }
 
+    /// Makes a statement that was stepped through ready for new values.
+    func reset() {
+        lsq_reset(handle)
+    }
+
     func integer(_ column: Int32) -> Int64 {
         lsq_column_int(handle, column)
     }
 
     func bool(_ column: Int32) -> Bool {
         integer(column) != 0
+    }
+
+    /// Nil for zero as well: no size that the store keeps is zero.
+    func optionalInteger(_ column: Int32) -> Int? {
+        let value = integer(column)
+        return value == 0 ? nil : Int(value)
+    }
+
+    func data(_ column: Int32) -> Data {
+        var bytes: Int64 = 0
+        guard let data = lsq_column_blob(handle, column, &bytes) else { return Data() }
+        return Data(bytes: data, count: Int(bytes))
     }
 
     func string(_ column: Int32) -> String {

@@ -35,6 +35,7 @@ struct MainView: View {
             HistoryPINSheet()
         }
         .onAppear { model.remember(openWindow) }
+        .onDisappear { model.photos.emptyCache() }
         .background(WindowReader { model.mainWindow = $0 })
         // A window opened again or brought back from the Dock shows the
         // selected chat without the app becoming active.
@@ -59,7 +60,7 @@ struct MainView: View {
 }
 
 /// Hands over the window its view is in; SwiftUI does not name it.
-private struct WindowReader: NSViewRepresentable {
+struct WindowReader: NSViewRepresentable {
     let found: (NSWindow) -> Void
 
     final class Probe: NSView {

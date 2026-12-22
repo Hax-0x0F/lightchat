@@ -37,11 +37,14 @@ int lsq_step(lsq_statement *_Nonnull s);
 // Makes the statement ready for its next run and forgets its values.
 void lsq_reset(lsq_statement *_Nonnull s);
 int lsq_bind_text(lsq_statement *_Nonnull s, int index, const char *_Nonnull text, int64_t bytes);
+int lsq_bind_blob(lsq_statement *_Nonnull s, int index, const void *_Nonnull data, int64_t bytes);
 int lsq_bind_int(lsq_statement *_Nonnull s, int index, int64_t value);
 int lsq_bind_null(lsq_statement *_Nonnull s, int index);
 int64_t lsq_column_int(lsq_statement *_Nonnull s, int column);
 // NULL for an SQL NULL. Valid until the next step, reset or finalize.
 const uint8_t *_Nullable lsq_column_text(lsq_statement *_Nonnull s, int column, int64_t *_Nonnull bytes);
+// The same for bytes. NULL for an empty value as well.
+const void *_Nullable lsq_column_blob(lsq_statement *_Nonnull s, int column, int64_t *_Nonnull bytes);
 
 // Which SQLite this is: the ID of the source it was built from.
 const char *_Nonnull lsq_source_id(void);

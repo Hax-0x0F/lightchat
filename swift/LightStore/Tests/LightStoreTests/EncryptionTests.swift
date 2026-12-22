@@ -21,7 +21,12 @@ import Testing
     let directory = try TemporaryDirectory()
     let text = "KNOWNTEXT-invented-0123456789"
     let store = try await directory.open()
-    try await store.save([message(text, chat: text, text)])
+    var photo = message(text, chat: text, text)
+    photo.attachments = [StoredAttachment(id: text, kind: "photo", name: text, isDownloadable: true, source: Data(text.utf8))]
+    try await store.save([photo])
+    let jpegHeader = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]) + Data("JFIF".utf8)
+    try await store.saveThumbnail(jpegHeader + Data(text.utf8), width: 1, height: 1, ofAttachment: 0, message: text, in: text)
+    #expect(try await store.thumbnail(ofAttachment: 0, message: text, in: text)?.count == jpegHeader.count + text.utf8.count)
     try await store.savePinned(message(text, chat: text, text))
     try await store.saveChats([StoredChat(
         id: text, name: text, kind: .group, encrypted: true, lastActivity: .now,
@@ -34,6 +39,8 @@ import Testing
             #expect(data.range(of: Data("SQLite format 3".utf8)) == nil, "\(name)")
             #expect(data.range(of: Data("KNOWNTEXT".utf8)) == nil, "\(name)")
             #expect(data.range(of: Data("CREATE TABLE".utf8)) == nil, "\(name)")
+            #expect(data.range(of: jpegHeader) == nil, "\(name)")
+            #expect(data.range(of: Data("JFIF".utf8)) == nil, "\(name)")
         }
     }
     // While open, the batch is still in the write-ahead log; closing moves it to the file.

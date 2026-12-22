@@ -51,7 +51,8 @@ struct Transcript: View {
                         if let header = entry.header {
                             TimeHeader(date: entry.message.timestamp, withDay: header == .dayAndTime)
                         }
-                        Bubble(message: entry.message, own: entry.own, sender: entry.showsSender && chat.kind == .group ? senderName(entry.message) : nil)
+                        Bubble(message: entry.message, own: entry.own, senderName: senderName(entry.message),
+                               showsSender: entry.showsSender && chat.kind == .group)
                             .padding(.top, entry.startsRun ? 8 : 2)
                     }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { layout.rows[entry.id] = $0 }
@@ -138,7 +139,7 @@ struct Transcript: View {
     /// More than this between two messages starts a new time row.
     private static let timeGap: TimeInterval = 15 * 60
 
-    /// The sender's name above the first bubble of a run in a group chat (HIG,
+    /// The sender's name, which stands above the first bubble of a run in a group chat (HIG,
     /// Messaging: show who wrote it when more than two people talk). Nil when the
     /// core knows no name.
     private func senderName(_ message: Message) -> String? {

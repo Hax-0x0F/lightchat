@@ -61,7 +61,8 @@ public actor MessageStore {
     /// Saves a batch, all of it or none, and says for each message whether it is new: the
     /// chat did not hold it before. A message the chat already holds is updated, except that
     /// an undecryptable copy never replaces a readable one, and that the first copy decides
-    /// whether the message counts as restored history.
+    /// whether the message counts as restored history. Attachments are only ever added or
+    /// brought up to date (`merge`).
     ///
     /// With `account`, the unread count of a chat goes up in the same transaction, by one for
     /// each new message that is neither restored history nor sent by that account.
@@ -83,6 +84,7 @@ public actor MessageStore {
             let count = try database.prepare("""
                 INSERT INTO unread (chat_id, count) VALUES (?, 1) ON CONFLICT (chat_id) DO UPDATE SET count = count + 1
                 """)
+            let attachments = try AttachmentWriter(database)
             for message in messages {
                 try Self.bind(message, to: insert)
                 let inserted = try insert.run()
@@ -93,6 +95,7 @@ public actor MessageStore {
                     try count.bind(1, message.chatID)
                     try count.run()
                 }
+                if !message.attachments.isEmpty { try attachments.merge(message, isNew: inserted) }
                 isNew.append(inserted)
             }
         }
@@ -118,7 +121,7 @@ public actor MessageStore {
             try select.bind(3, message.timestamp.milliseconds)
             try select.bind(4, message.id)
         }
-        return try Self.readMessages(select)
+        return try readMessages(select, withAttachments: true)
     }
 
     /// The newest message the store holds of a chat; nil when it holds none. What Meta
@@ -130,15 +133,16 @@ public actor MessageStore {
     /// The newest message of every chat in the chat list that has one, in no order. For the
     /// previews: Meta names no last message for an encrypted chat.
     public func newestMessages() throws(StoreError) -> [StoredMessage] {
-        try Self.readMessages(connection().prepare("""
+        try readMessages(connection().prepare("""
             SELECT \(Self.messageColumns) FROM messages WHERE number IN (
                 SELECT (SELECT number FROM messages WHERE chat_id = chats.id
                         ORDER BY timestamp_ms DESC, number DESC LIMIT 1) FROM chats)
-            """))
+            """), withAttachments: true)
     }
 
     /// Keeps `message` as the pinned message of its chat, in place of any other. It does
-    /// not become part of the chat's messages.
+    /// not become part of the chat's messages, and its attachments are not kept: the bar above
+    /// a chat shows its text.
     public func savePinned(_ message: StoredMessage) throws(StoreError) {
         let replace = try connection().prepare(
             "INSERT OR REPLACE INTO pinned_messages (\(Self.messageColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -150,7 +154,7 @@ public actor MessageStore {
         let select = try connection().prepare(
             "SELECT \(Self.messageColumns) FROM pinned_messages WHERE chat_id = ?")
         try select.bind(1, chatID)
-        return try Self.readMessages(select).first
+        return try readMessages(select, withAttachments: false).first
     }
 
     /// Forgets which message of a chat is pinned.
@@ -171,7 +175,7 @@ public actor MessageStore {
         try statement.bind(8, message.history)
     }
 
-    private static func readMessages(_ select: Statement) throws(StoreError) -> [StoredMessage] {
+    private func readMessages(_ select: Statement, withAttachments: Bool) throws(StoreError) -> [StoredMessage] {
         var messages: [StoredMessage] = []
         while try select.step() {
             messages.append(StoredMessage(
@@ -179,7 +183,158 @@ public actor MessageStore {
                 timestamp: Date(milliseconds: select.integer(4)), encrypted: select.bool(5),
                 undecryptable: select.bool(6), history: select.bool(7)))
         }
+        guard withAttachments, !messages.isEmpty else { return messages }
+        let attachments = try connection().prepare(Self.selectAttachments)
+        for index in messages.indices {
+            messages[index].attachments = try Self.readAttachments(attachments, of: messages[index].id, in: messages[index].chatID)
+        }
         return messages
+    }
+
+    // MARK: Attachments
+
+    private static let selectAttachments = """
+        SELECT id, kind, width, height, name, view_once, downloadable FROM attachments
+        WHERE message = \(message) ORDER BY position
+        """
+    /// The number of the message with the chat ?1 and the ID ?2.
+    private static let message = "(SELECT number FROM messages WHERE chat_id = ?1 AND id = ?2)"
+
+    private static func readAttachments(_ select: Statement, of message: String,
+                                        in chatID: String) throws(StoreError) -> [StoredAttachment] {
+        defer { select.reset() }
+        try select.bind(1, chatID)
+        try select.bind(2, message)
+        var attachments: [StoredAttachment] = []
+        while try select.step() {
+            attachments.append(StoredAttachment(
+                id: select.optionalString(0), kind: select.string(1), width: select.optionalInteger(2),
+                height: select.optionalInteger(3), name: select.optionalString(4), isViewOnce: select.bool(5),
+                isDownloadable: select.bool(6)))
+        }
+        return attachments
+    }
+
+    /// The attachments the store holds of a message, which may be more than its latest copy had.
+    public func attachments(ofMessage message: String, in chatID: String) throws(StoreError) -> [StoredAttachment] {
+        try Self.readAttachments(connection().prepare(Self.selectAttachments), of: message, in: chatID)
+    }
+
+    /// What a download of an attachment needs, as it was saved. `position` counts from 0.
+    public func source(ofAttachment position: Int, message: String, in chatID: String) throws(StoreError) -> Data? {
+        try data("SELECT source FROM attachments WHERE message = \(Self.message) AND position = ?3",
+                 position: position, message: message, in: chatID)
+    }
+
+    public func thumbnail(ofAttachment position: Int, message: String, in chatID: String) throws(StoreError) -> Data? {
+        try data("SELECT data FROM thumbnails WHERE message = \(Self.message) AND position = ?3",
+                 position: position, message: message, in: chatID)
+    }
+
+    /// Whether `thumbnail` would find one, without reading it.
+    public func hasThumbnail(ofAttachment position: Int, message: String, in chatID: String) throws(StoreError) -> Bool {
+        let select = try connection().prepare(
+            "SELECT 1 FROM thumbnails WHERE message = \(Self.message) AND position = ?3")
+        try Self.bind(position, message, chatID, to: select)
+        return try select.step()
+    }
+
+    /// Keeps the small picture of an attachment, in place of any other. Its size in pixels
+    /// becomes the size of the attachment when Meta gave none. Does nothing when the store does
+    /// not hold the attachment.
+    public func saveThumbnail(_ thumbnail: Data, width: Int, height: Int, ofAttachment position: Int, message: String,
+                              in chatID: String) throws(StoreError) {
+        let database = try connection()
+        try database.transaction { () throws(StoreError) in
+            let insert = try database.prepare("""
+                INSERT OR REPLACE INTO thumbnails (message, position, data)
+                SELECT message, position, ?4 FROM attachments WHERE message = \(Self.message) AND position = ?3
+                """)
+            try Self.bind(position, message, chatID, to: insert)
+            try insert.bind(4, thumbnail)
+            try insert.run()
+            let size = try database.prepare("""
+                UPDATE attachments SET width = ?4, height = ?5
+                WHERE message = \(Self.message) AND position = ?3 AND (width IS NULL OR height IS NULL)
+                """)
+            try Self.bind(position, message, chatID, to: size)
+            try size.bind(4, width)
+            try size.bind(5, height)
+            try size.run()
+        }
+    }
+
+    private func data(_ sql: String, position: Int, message: String, in chatID: String) throws(StoreError) -> Data? {
+        let select = try connection().prepare(sql)
+        try Self.bind(position, message, chatID, to: select)
+        return try select.step() ? select.data(0) : nil
+    }
+
+    private static func bind(_ position: Int, _ message: String, _ chatID: String, to statement: Statement) throws(StoreError) {
+        try statement.bind(1, chatID)
+        try statement.bind(2, message)
+        try statement.bind(3, position)
+    }
+
+    /// Writes the attachments of messages whose own rows are written.
+    private struct AttachmentWriter {
+        private let held: Statement, write: Statement
+
+        init(_ database: Database) throws(StoreError) {
+            held = try database.prepare("""
+                SELECT position, id, downloadable FROM attachments WHERE message = \(MessageStore.message) ORDER BY position
+                """)
+            write = try database.prepare("""
+                INSERT INTO attachments (message, position, id, kind, width, height, name, view_once, downloadable, source)
+                VALUES (\(MessageStore.message), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                ON CONFLICT (message, position) DO UPDATE SET
+                    id = coalesce(excluded.id, id), kind = excluded.kind, width = coalesce(excluded.width, width),
+                    height = coalesce(excluded.height, height), name = coalesce(excluded.name, name),
+                    view_once = excluded.view_once, downloadable = excluded.downloadable, source = excluded.source
+                """)
+        }
+
+        /// Adds what the store lacks and updates what it has, since a later copy brings newer
+        /// addresses. Nothing goes: a copy with fewer attachments leaves the others, and one that
+        /// can no longer be downloaded does not replace one that can. Two are the same when
+        /// their IDs are, or when one has no ID and they have the same place.
+        func merge(_ message: StoredMessage, isNew: Bool) throws(StoreError) {
+            var known = isNew ? [] : try readHeld(message)
+            var next = (known.last?.position ?? -1) + 1
+            for (place, attachment) in message.attachments.enumerated() {
+                let match = known.firstIndex { $0.id != nil && $0.id == attachment.id }
+                    ?? known.firstIndex { $0.position == place && ($0.id == nil || attachment.id == nil) }
+                if let match {
+                    let old = known.remove(at: match)
+                    if attachment.isDownloadable || !old.downloadable { try save(attachment, at: old.position, of: message) }
+                } else {
+                    try save(attachment, at: next, of: message)
+                    next += 1
+                }
+            }
+        }
+
+        private func readHeld(_ message: StoredMessage) throws(StoreError) -> [(position: Int, id: String?, downloadable: Bool)] {
+            defer { held.reset() }
+            try held.bind(1, message.chatID)
+            try held.bind(2, message.id)
+            var list: [(position: Int, id: String?, downloadable: Bool)] = []
+            while try held.step() { list.append((Int(held.integer(0)), held.optionalString(1), held.bool(2))) }
+            return list
+        }
+
+        private func save(_ attachment: StoredAttachment, at position: Int, of message: StoredMessage) throws(StoreError) {
+            try MessageStore.bind(position, message.id, message.chatID, to: write)
+            try write.bind(4, attachment.id)
+            try write.bind(5, attachment.kind)
+            try write.bind(6, attachment.width)
+            try write.bind(7, attachment.height)
+            try write.bind(8, attachment.name)
+            try write.bind(9, attachment.isViewOnce)
+            try write.bind(10, attachment.isDownloadable)
+            try write.bind(11, attachment.source ?? Data())
+            try write.run()
+        }
     }
 
     // MARK: Unread counts
