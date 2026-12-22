@@ -92,3 +92,16 @@ For example (examples in code blocks are not rules):
 - **Is not:** a restore of Lightchat's own data, or a recovery code.
 - **Avoid:** import
 - **PL:** przywróć
+
+### Message store
+
+- **Status:** not shown
+- **Is:** the encrypted database on this Mac that keeps an account's messages and chat list, one file per account
+  (`swift/LightStore`).
+- **Is not:** the encrypted backup on Meta's servers, or `e2ee.db`, which holds the encryption device's keys.
+
+### Database key
+
+- **Status:** not shown
+- **Is:** the 32 random bytes that encrypt the message store. They are in the Keychain, one item per account.
+- **Is not:** the history PIN, or the keys of the encryption device or the history device.
