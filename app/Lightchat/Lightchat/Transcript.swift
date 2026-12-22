@@ -1,3 +1,4 @@
+import AppKit
 import LightStore
 import SwiftUI
 
@@ -16,19 +17,29 @@ import SwiftUI
 /// in above, which would move the text. The height of lazy rows is only an estimate, so
 /// adding the growth to the offset missed by up to 70 pt. A `ScrollPosition` that names a
 /// row kept moving the view when messages arrived later. So a row that is in view is
-/// scrolled, once, to the place it already has (`TranscriptTests`).
+/// scrolled, once, to the place it already has. SwiftUI puts such a scroll off to the next
+/// layout, and scrolling by the person in between cancels it, which left the text a page
+/// away. So older messages stay hidden until `showOlder` shows them, scrolls and lays out
+/// in one go, with no event in between (`TranscriptTests`).
 struct Transcript: View {
     @Environment(AppModel.self) private var model
     let chat: Chat
     let messages: [Message]
     @State private var position = ScrollPosition()
     @State private var layout = Layout()
+    /// The first message on show. What comes before it has just come in.
+    @State private var firstShown: Message.ID?
 
     var body: some View {
         ScrollViewReader { proxy in
             transcript
-                // Runs before the new rows are laid out, so they appear with the text in place.
-                .onChange(of: messages.first?.id) { keepInPlace(proxy) }
+                .onChange(of: messages.first?.id, initial: true) { old, new in
+                    if firstShown == nil || old == new {
+                        firstShown = new
+                    } else {
+                        Task { showOlder(proxy) } // a layout cannot be asked for during an update
+                    }
+                }
         }
     }
 
@@ -50,6 +61,7 @@ struct Transcript: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
+        .background(ViewReader { layout.view = $0 })
         .scrollPosition($position)
         .onAppear { position.scrollTo(edge: .bottom) }
         .onScrollGeometryChange(for: Extent.self) { geometry in
@@ -81,24 +93,33 @@ struct Transcript: View {
         if let first = messages.first?.id, layout.placed == first, layout.top < layout.viewport { model.readOlder() }
     }
 
-    /// Scrolls so that the row nearest to the middle of the view stays where it is.
-    private func keepInPlace(_ proxy: ScrollViewProxy) {
+    /// Shows the messages that came in above and keeps the row nearest to the middle of the
+    /// view where it is. Nothing here suspends, so no scroll event gets in between.
+    private func showOlder(_ proxy: ScrollViewProxy) {
         let height = layout.viewport
         func distance(_ frame: CGRect) -> CGFloat { abs(frame.midY - height / 2) }
-        guard let (id, frame) = layout.rows.filter({ $0.value.minY >= 0 && $0.value.maxY < height })
-            .min(by: { distance($0.value) < distance($1.value) }) else { return }
-        // An anchor names a share of the row that comes to the same share of the view.
-        proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: frame.minY / (height - frame.height)))
-        Task { // once the scroll has taken effect; a short page may not fill the screen above
-            layout.placed = messages.first?.id
-            readOlderNearTop()
+        // A row that is in view as a whole, or a long message that fills the view.
+        let anchor = layout.rows.filter { row, frame in
+            frame.height < height ? frame.minY >= 0 && frame.maxY <= height : frame.minY < 0 && frame.maxY > height
+        }.min { distance($0.value) < distance($1.value) }
+        func layOut() { layout.view?.window?.contentView?.layoutSubtreeIfNeeded() }
+        firstShown = messages.first?.id
+        layOut() // the scroll needs the new rows to be there
+        if let (id, frame) = anchor {
+            // An anchor names a share of the row that comes to the same share of the view.
+            proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: frame.minY / (height - frame.height)))
         }
+        layOut()
+        layout.placed = messages.first?.id
+        readOlderNearTop() // a short page may not fill the screen above
     }
 
     /// Where things are on screen. A class, so that scrolling does not redraw the view.
     private final class Layout {
         /// The frames of the built rows, from the top of the visible area.
         var rows: [Message.ID: CGRect] = [:]
+        /// A view of the transcript, to reach its window.
+        weak var view: NSView?
         var viewport: CGFloat = 0
         var top: CGFloat = 0
         /// The first message at the time the view last was where the person sees it. It is not
@@ -118,10 +139,15 @@ struct Transcript: View {
         return name?.isEmpty == false ? name : nil
     }
 
+    /// The messages without those that have come in above and are not shown yet.
+    private var shown: ArraySlice<Message> {
+        messages[(messages.firstIndex { $0.id == firstShown } ?? 0)...]
+    }
+
     private var entries: [Entry] {
         let calendar = Calendar.current
         var previous: Message?
-        return messages.map { message in
+        return shown.map { message in
             defer { previous = message }
             let own = model.isOwn(message)
             guard let previous else { return Entry(message: message, own: own, header: .dayAndTime, sameSender: false) }
@@ -159,4 +185,17 @@ struct Transcript: View {
         /// Within a point or two of the end, so rounding does not count as scrolled up.
         var atBottom: Bool { gap <= 2 }
     }
+}
+
+/// Hands over an AppKit view that lies behind the view it is the background of.
+private struct ViewReader: NSViewRepresentable {
+    let found: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        found(view)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
 }

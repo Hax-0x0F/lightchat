@@ -56,8 +56,13 @@ final class TranscriptTests {
         return find(window.contentView!)!
     }
 
-    /// The brightness of the transcript in eight bands, for each point of height.
-    private func picture() -> [[Int]] {
+    private struct Picture {
+        /// The brightness of the transcript in eight bands, for each point of height.
+        var rows: [[Int]]
+        var bitmap: NSBitmapImageRep
+    }
+
+    private func picture() -> Picture {
         let view = scrollView
         view.window?.displayIfNeeded()
         let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
@@ -65,7 +70,7 @@ final class TranscriptTests {
         let scale = bitmap.pixelsHigh / Int(view.bounds.height)
         let bytes = bitmap.bitmapData!, step = bitmap.bitsPerPixel / 8
         let left = 20 * scale, band = (bitmap.pixelsWide - 50 * scale) / 8 // without the scroller
-        return (0..<Int(view.bounds.height)).map { y in
+        let rows = (0..<Int(view.bounds.height)).map { y in
             let line = bytes + y * scale * bitmap.bytesPerRow
             return (0..<8).map { index in
                 var sum = 0
@@ -73,10 +78,17 @@ final class TranscriptTests {
                 return sum * 3 / band
             }
         }
+        return Picture(rows: rows, bitmap: bitmap)
+    }
+
+    private var state: String {
+        "offset \(scrollView.contentView.bounds.minY) of \(scrollView.documentView?.frame.height ?? 0), "
+            + "\(model.openChat?.messages.count ?? 0) messages, reading older: \(model.openChat?.isReadingOlder ?? false)"
     }
 
     /// How many points the content moved down between two pictures; nil when nothing matches.
-    private func shift(from old: [[Int]], to new: [[Int]], within range: ClosedRange<Int> = -130...260) -> Int? {
+    private func shift(from old: Picture, to new: Picture, within range: ClosedRange<Int> = -130...260) -> Int? {
+        let old = old.rows, new = new.rows
         let height = old.count - 90 // the composer covers the rest
         var best = (shift: 0, difference: Double.infinity)
         for shift in range {
@@ -114,24 +126,81 @@ final class TranscriptTests {
     @Test func olderPagesComeInWithoutMovingTheText() async throws {
         #expect(model.openChat?.messages.count == 50) // opening a chat reads one page
         #expect(distanceFromBottom < 2)
-        var old = picture()
-        var pages = 0
+        let commits = Commits(of: scrollView)
+        defer { commits.stop() }
+        var old = picture(), pages = 0
         for _ in 0..<100 where scrollView.contentView.bounds.minY > 0 {
-            let loaded = model.openChat?.messages.count, before = scrollView.contentView.bounds.minY
+            let loaded = model.openChat?.messages.count, before = scrollView.contentView.bounds.minY, oldState = state
             scroll(by: 160)
             try await settle(30)
             let new = picture()
             let grew = model.openChat?.messages.count != loaded
             if grew { pages += 1 }
             if before >= 160 {
-                let moved = try #require(shift(from: old, to: new), "the text is somewhere else")
-                #expect(abs(moved - 160) <= 2, "page came in: \(grew)")
+                let moved = shift(from: old, to: new)
+                if abs((moved ?? .max) - 160) > 2 {
+                    Issue.record("moved \(moved.map(String.init) ?? "elsewhere"), page came in: \(grew); before: \(oldState); after: \(state)")
+                    for (name, picture) in [("before", old), ("after", new)] {
+                        if let png = picture.bitmap.representation(using: .png, properties: [:]) {
+                            Attachment.record(png, named: "\(name).png")
+                        }
+                    }
+                    return
+                }
             }
             old = new
         }
+        // Not for a single frame either: when the content grows by a page, the offset grows with it.
+        #expect(commits.pages.count == 3)
+        #expect(commits.pages.allSatisfy { $0.isInPlace }, "\(commits.pages)")
         #expect(pages == 3)
         #expect(model.openChat?.messages.map(\.id) == (1...170).map(String.init))
         #expect(scrollView.contentView.bounds.minY <= 0)
+    }
+
+    /// No row is in view as a whole then, which leaves the long one to hold on to.
+    @Test func aMessageThatFillsTheViewStaysInPlaceToo() async throws {
+        let text = (1...700).map(String.init).joined(separator: " ")
+        for number in 121...124 {
+            model.handle(try JSONDecoder().decode(Event.self, from: Data(#"""
+                {"type":"message","message":{"id":"\#(number)","thread_id":"a","sender_id":"other","text":"\#(text)",
+                "timestamp_ms":\#((1_766_000_000 + number * 400) * 1000),"encrypted":false}}
+                """#.utf8)))
+        }
+        model.selection = nil
+        await model.store?.settle()
+        model.selection = "a"
+        await model.store?.settle()
+        try await settle()
+        for _ in 0..<150 where model.openChat?.messages.count == 50 {
+            let old = picture()
+            scroll(by: 100)
+            try await settle(30)
+            guard model.openChat?.messages.count != 50 else { continue }
+            let moved = try #require(shift(from: old, to: picture()))
+            #expect(abs(moved - 100) <= 2)
+        }
+        #expect(model.openChat?.messages.count == 100)
+    }
+
+    /// Scroll events every few milliseconds, as from a trackpad, so that some of them come at the
+    /// moment a page does.
+    @Test func aPageThatComesInDuringAScrollLandsInPlace() async throws {
+        for round in 0..<8 {
+            model.selection = nil
+            try await settle(20)
+            model.selection = "a"
+            await model.store?.settle()
+            try await settle(60)
+            let commits = Commits(of: scrollView)
+            for step in 0..<400 where scrollView.contentView.bounds.minY > 0 {
+                scroll(by: Int32(40 + round * 7))
+                try await settle(4 + (round + step) % 5)
+            }
+            commits.stop()
+            #expect(commits.pages.count == 3)
+            #expect(commits.pages.allSatisfy { $0.isInPlace }, "\(commits.pages)")
+        }
     }
 
     @Test func aMessageMovesTheTextOnlyForAPersonAtTheBottom() async throws {
@@ -161,5 +230,41 @@ final class TranscriptTests {
         try arrive("own", from: "me")
         try await settle()
         #expect(distanceFromBottom < 2)
+    }
+}
+
+/// The height and the offset of a scroll view each time the run loop has sent what it drew to
+/// the screen: what a person can see, without the layout steps in between.
+@MainActor
+private final class Commits {
+    private(set) var seen: [(height: CGFloat, offset: CGFloat)] = []
+    private var observer: CFRunLoopObserver?
+
+    init(of view: NSScrollView) {
+        // Core Animation commits in an observer of the same moment, with a lower order.
+        observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.seen.append((view.documentView?.frame.height ?? 0, view.contentView.bounds.minY))
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    /// How much the height and the offset grew when an older page appeared.
+    struct Page {
+        var height: CGFloat
+        var offset: CGFloat
+        /// The offset grows with the content, but for what the person scrolls in one frame and
+        /// for what the estimated height of lazy rows is off by.
+        var isInPlace: Bool { abs(height - offset) < 500 }
+    }
+
+    var pages: [Page] {
+        zip(seen, seen.dropFirst()).map { Page(height: $1.height - $0.height, offset: $1.offset - $0.offset) }
+            .filter { $0.height > 1000 }
+    }
+
+    func stop() {
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 }
