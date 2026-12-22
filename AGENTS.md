@@ -14,6 +14,7 @@ Instructions for every coding agent and person working in this repo. `CLAUDE.md`
 - User-facing strings: EN and PL.
 - Platform: macOS 27 and later only.
 - Application ID: `LIGHTCHAT_APP_ID` in the project-level build settings of `app/Lightchat/Lightchat.xcodeproj/project.xcproj`. Targets derive their bundle IDs from it.
+- Version: `VERSION`. `scripts/release-bump.sh` copies it to `MARKETING_VERSION` in the project-level build settings of `project.xcproj` and raises `CURRENT_PROJECT_VERSION` there.
 - Signing identity: `app/Lightchat/Config/Signing.xcconfig`, which includes the ignored `Signing.local.xcconfig` with `DEVELOPMENT_TEAM`. Without that file, builds are ad-hoc and macOS asks for Keychain access after each rebuild.
 
 ## Layout
