@@ -82,7 +82,10 @@ struct Transcript: View {
         // Your own message always comes into view, also after you scrolled up.
         .onChange(of: messages.last?.id) {
             if let last = messages.last, model.isOwn(last) {
-                position.scrollTo(edge: .bottom)
+                Task { // in one go, as in `showOlder`: a scroll event on its way would cancel it
+                    position.scrollTo(edge: .bottom)
+                    layout.layOut()
+                }
             }
         }
     }
@@ -102,14 +105,13 @@ struct Transcript: View {
         let anchor = layout.rows.filter { row, frame in
             frame.height < height ? frame.minY >= 0 && frame.maxY <= height : frame.minY < 0 && frame.maxY > height
         }.min { distance($0.value) < distance($1.value) }
-        func layOut() { layout.view?.window?.contentView?.layoutSubtreeIfNeeded() }
         firstShown = messages.first?.id
-        layOut() // the scroll needs the new rows to be there
+        layout.layOut() // the scroll needs the new rows to be there
         if let (id, frame) = anchor {
             // An anchor names a share of the row that comes to the same share of the view.
             proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: frame.minY / (height - frame.height)))
         }
-        layOut()
+        layout.layOut()
         layout.placed = messages.first?.id
         readOlderNearTop() // a short page may not fill the screen above
     }
@@ -126,6 +128,11 @@ struct Transcript: View {
         /// there yet when it appears and when an older page has just come in: then it reports the
         /// new rows as visible, which must not read another page.
         var placed: Message.ID?
+
+        /// Carries out now what SwiftUI would do at the next layout.
+        func layOut() {
+            view?.window?.contentView?.layoutSubtreeIfNeeded()
+        }
     }
 
     /// More than this between two messages starts a new time row.

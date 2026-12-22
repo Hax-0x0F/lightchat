@@ -228,7 +228,10 @@ final class TranscriptTests {
             }
             await drawn()
             commits.stop()
-            #expect(commits.pages.count == 3)
+            #expect(commits.pages.count == 3, """
+                round \(round), \(state), same view: \(commits.view === scrollView), \(commits.seen.count) commits
+                from \(commits.seen.prefix(3)) to \(commits.seen.suffix(3))
+                """)
             #expect(commits.pages.allSatisfy { $0.isInPlace }, "\(commits.pages)")
         }
     }
@@ -265,8 +268,10 @@ final class TranscriptTests {
 private final class Commits {
     private(set) var seen: [(height: CGFloat, offset: CGFloat)] = []
     private var observer: CFRunLoopObserver?
+    let view: NSScrollView
 
     init(of view: NSScrollView) {
+        self.view = view
         // Core Animation commits in an observer of the same moment, with a lower order.
         observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, _ in
             MainActor.assumeIsolated {
