@@ -18,6 +18,8 @@ let unread = try await store.unreadCounts()                               // by 
 let page = try await store.messages(in: chatID, limit: 50)                // newest first
 let older = try await store.messages(in: chatID, before: page.last, limit: 50)
 let newest = try await store.newestMessage(in: chatID)                    // fetch what is after it
+let source = try await store.source(ofAttachment: 0, message: id, in: chatID)  // for LightCore's download
+try await store.saveThumbnail(jpeg, width: 640, height: 480, ofAttachment: 0, message: id, in: chatID)
 ```
 
 `MessageStore` is an actor with a queue of its own, so its work never runs on the main thread. It keeps nothing in
@@ -28,12 +30,18 @@ know LightCore.
 
 - The same message ID in a chat stays one row, and a later copy updates it. An undecryptable copy never replaces a
   readable one. The first copy decides whether a message counts as restored history.
+- A message carries its attachments (`StoredAttachment`). When it is saved again, attachments are added or updated,
+  never removed. An update that has nothing to download does not replace one that has.
+- `StoredAttachment.source` is LightCore's JSON, with media keys and signed addresses. The store does not read it, and
+  messages come back without it: `source(ofAttachment:message:in:)` returns it for one attachment.
+- Thumbnails are bytes in the same file. Nothing deletes old ones, so the file grows with them
+  ([finding](../../docs/findings/storage.md)).
 - `save` says for each message whether it is new, which means that the chat did not hold it before. With an account,
   each new message that someone else sent and that is not restored history raises the unread count of its chat, in the
   same transaction. `setUnread(0, in:)` clears a count. A new chat list never changes one.
 - `MessageStore.inMemory()` is a store without a file. The app runs on one when it cannot use the real one.
 - A pinned message is kept apart (`savePinned`), as in the app: Meta sends it even when it is old, so it would leave
-  a gap in the chat. It counts neither in pages nor as the newest message.
+  a gap in the chat. It counts neither in pages nor as the newest message, and it is kept without its attachments.
 - `saveChats` replaces the whole chat list, as each `.threads` event does. Messages of a chat that left the list stay.
 - `StoreError.keyRejected` means a wrong key, a file damaged at its start, or a file that is no store. SQLCipher
   cannot tell these apart. The file is not touched.
@@ -49,8 +57,8 @@ A file holds its schema version in `PRAGMA user_version`. Opening runs all missi
 fails, the file keeps its old version and content, and opening throws `migrationFailed`. A file from a newer version
 is refused untouched.
 
-1. Run `LIGHTSTORE_WRITE_FIXTURE=1 swift test`. Copy the file it names to `Tests/LightStoreTests/Fixtures/`, unless
-   the fixture of the current version is already there.
+1. Before you change anything, run `LIGHTSTORE_WRITE_FIXTURE=1 swift test`. Copy the file it names to
+   `Tests/LightStoreTests/Fixtures/`, unless the fixture of the current version is already there.
 2. Add a `Migration` at the end of `Schema.migrations`. Never change one that has shipped.
 3. Add a test that opens the old fixture and finds everything in it.
 

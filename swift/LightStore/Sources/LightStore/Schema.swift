@@ -67,6 +67,31 @@ enum Schema {
                 count INTEGER NOT NULL
             ) STRICT, WITHOUT ROWID;
             """),
+        Migration(version: 3, sql: """
+            -- source holds everything a download needs, media keys and signed addresses included.
+            -- It is the last column, so reading the others does not load it.
+            CREATE TABLE attachments (
+                message INTEGER NOT NULL, -- messages.number
+                position INTEGER NOT NULL,
+                id TEXT,
+                kind TEXT NOT NULL,
+                width INTEGER,
+                height INTEGER,
+                name TEXT,
+                view_once INTEGER NOT NULL,
+                downloadable INTEGER NOT NULL,
+                source BLOB NOT NULL,
+                PRIMARY KEY (message, position)
+            ) STRICT;
+
+            -- Small pictures of photos. Apart from attachments, whose rows a later copy updates.
+            CREATE TABLE thumbnails (
+                message INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                data BLOB NOT NULL,
+                PRIMARY KEY (message, position)
+            ) STRICT;
+            """),
     ]
 }
 

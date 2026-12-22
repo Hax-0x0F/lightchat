@@ -98,6 +98,10 @@ int lsq_bind_text(lsq_statement *s, int index, const char *text, int64_t bytes) 
     return sqlite3_bind_text64(STATEMENT(s), index, text, (sqlite3_uint64)bytes, SQLITE_TRANSIENT, SQLITE_UTF8);
 }
 
+int lsq_bind_blob(lsq_statement *s, int index, const void *data, int64_t bytes) {
+    return sqlite3_bind_blob64(STATEMENT(s), index, data, (sqlite3_uint64)bytes, SQLITE_TRANSIENT);
+}
+
 int lsq_bind_int(lsq_statement *s, int index, int64_t value) { return sqlite3_bind_int64(STATEMENT(s), index, value); }
 int lsq_bind_null(lsq_statement *s, int index) { return sqlite3_bind_null(STATEMENT(s), index); }
 int64_t lsq_column_int(lsq_statement *s, int column) { return sqlite3_column_int64(STATEMENT(s), column); }
@@ -106,6 +110,12 @@ const uint8_t *lsq_column_text(lsq_statement *s, int column, int64_t *bytes) {
     const unsigned char *text = sqlite3_column_text(STATEMENT(s), column);
     *bytes = sqlite3_column_bytes(STATEMENT(s), column);
     return text;
+}
+
+const void *lsq_column_blob(lsq_statement *s, int column, int64_t *bytes) {
+    const void *data = sqlite3_column_blob(STATEMENT(s), column);
+    *bytes = sqlite3_column_bytes(STATEMENT(s), column);
+    return data;
 }
 
 const char *lsq_source_id(void) { return sqlite3_sourceid(); }
